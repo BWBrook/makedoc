@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from .manifest import sha256_file
@@ -81,6 +82,47 @@ def _json(path: Path) -> dict:
     return value
 
 
+def _validate_checks(receipt: dict, details: dict) -> None:
+    """A digest alone cannot say whether the requested verification ran."""
+    try:
+        if (not HEX.fullmatch(receipt["config_sha256"]) or not re.fullmatch("[a-f0-9]{32}", receipt["run_id"])
+                or datetime.fromisoformat(receipt["created_at_utc"]).tzinfo is None):
+            raise ValueError
+        build = receipt["build"]
+        git = build["manuscript_git"]
+        if git is not None and (not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", git["sha"])
+                                or type(git["dirty"]) is not bool):
+            raise ValueError
+        if not build["makedoc_version"] or not isinstance(build["tool_versions"], dict):
+            raise ValueError
+        if not isinstance(receipt["findings"], list) or any(
+                f["severity"] not in ("warning", "inspection") for f in receipt["findings"]):
+            raise ValueError
+        for name in receipt["profiles"]:
+            hashes = receipt["inputs"][name]
+            if hashes[0] != receipt["config_sha256"] or not all(HEX.fullmatch(h) for h in hashes):
+                raise ValueError
+            doc = details["profiles"][name]
+            coverage = receipt["coverage"][name]
+            if coverage != doc["measurements"]["coverage"] or set(coverage) != {"pdf", "docx"}:
+                raise ValueError
+            if receipt["packet"] and doc["measurements"].get("review_lines"):
+                raise ValueError
+            for fmt, counts in coverage.items():
+                if counts["contradicted"] or set(counts) != {"confirmed", "contradicted", "not_run", "needs_inspection"}:
+                    raise ValueError
+                if not all(type(n) is int and n >= 0 for n in counts.values()):
+                    raise ValueError
+                actual = dict.fromkeys(counts, 0)
+                for obs in doc["observations"]:
+                    if obs["format"] == fmt:
+                        actual[obs["status"]] += 1
+                if counts != actual:
+                    raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise Problem("PROOF_INVALID", "Incomplete or inconsistent build identity or machine checks.") from exc
+
+
 def _tree(root: Path) -> set[str]:
     """Check the whole tree before opening any receipt-supplied path."""
     if root.is_symlink() or not root.is_dir():
@@ -152,4 +194,5 @@ def load_snapshot(root: Path, *, expected: str | None = None) -> Snapshot:
             or list(details["profiles"]) != names or receipt.get("fingerprint") != fingerprint(receipt["files"])):
         raise Problem("PROOF_INVALID", "The proof profile list or file fingerprint is inconsistent.")
     delivery(receipt)
+    _validate_checks(receipt, details)
     return Snapshot(root, receipt, details)

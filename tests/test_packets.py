@@ -2,13 +2,17 @@
 
 from copy import deepcopy
 import json
+import shutil
+import subprocess
 
 import pytest
 import yaml
 
+from makedoc import outputs, packet
 from makedoc.cli import main
+from makedoc.manifest import sha256_file
 from makedoc.packet import delivery, packets
-from makedoc.receipt import load_snapshot
+from makedoc.receipt import fingerprint, load_snapshot
 from makedoc.validate import validate_schema
 from support import TESTBED, needs_pdf
 from test_proof import assert_links
@@ -139,3 +143,145 @@ def test_packet_fails_as_a_whole_with_no_leaks(tmp_path, capsys, problem):
     assert secret not in output and "private change" not in output and str(tmp_path) not in output
     assert not json.loads(output)["installed"] and not proof.exists()
     assert not (config.parents[1] / "build").exists()
+
+
+def export(reviewed, target, *options):
+    return main(["pack", "review", "--from", str(reviewed), "--out", str(target), *options])
+
+
+@needs_pdf
+def test_later_build_cannot_change_reviewed_bytes(tmp_path, capsys, monkeypatch, reviewed):
+    local = tmp_path / "snapshot"
+    shutil.copytree(reviewed, local)
+    config = copy_study(tmp_path)
+    source = config.parents[1] / "study/article.md"
+    source.write_text(source.read_text().replace("[29]", "[30]"))
+    later = tmp_path / "r3"
+    assert main(["verify", "-c", str(config), "--packet", "review", "--proof", str(later)]) == 0
+    old, new = [delivery(load_snapshot(p).receipt) for p in (local, later)]
+    assert old[0]["sha256"] != new[0]["sha256"]
+    newer_copy = (later / new[0]["path"]).read_bytes()
+    config.parents[1].rename(tmp_path / "moved")
+    monkeypatch.chdir(tmp_path)
+    def forbidden(*args, **kwargs):
+        pytest.fail("pack must not start a subprocess or rebuild")
+    monkeypatch.setattr(subprocess, "run", forbidden)
+    target = tmp_path / "handover/r2"
+    capsys.readouterr()
+    assert export(local, target, "--json") == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["proof"]["fingerprint"] == load_snapshot(local).receipt["fingerprint"]
+    assert {p.name for p in target.iterdir()} == {"manuscript.docx", "supplement.pdf"}
+    for item in old:
+        path = target / item["export"]
+        assert sha256_file(path) == item["sha256"] and not path.samefile(local / item["path"])
+    # Substituting a perfectly good newer build in the proof must also fail.
+    member = local / old[0]["path"]
+    member.chmod(0o600)
+    member.write_bytes(newer_copy)
+    assert export(local, tmp_path / "mixed") == 1
+    assert not (tmp_path / "mixed").exists()
+
+
+@needs_pdf
+@pytest.mark.parametrize("problem", [
+    "link", "undeclared", "altered", "overlap", "occupied", "wrong", "directory", "ordinary",
+    "traversal", "role", "case", "extension", "failed", "unverified", "coverage", "duplicate",
+])
+def test_cannot_pack_a_bad_or_ineligible_snapshot(tmp_path, reviewed, problem):
+    proof = tmp_path / "local"
+    shutil.copytree(reviewed, proof)
+    snap = load_snapshot(proof)
+    receipt = snap.receipt
+    item = delivery(receipt)[0]
+    target = tmp_path / "out"
+    member = proof / item["path"]
+    if problem == "link":
+        moved = member.rename(tmp_path / "elsewhere")
+        member.symlink_to(moved)
+    elif problem == "undeclared":
+        (proof / "files/other.docx").write_text("unreviewed")
+    elif problem == "altered":
+        member.chmod(0o600)
+        member.write_bytes(b"x" * item["size_bytes"])
+    elif problem == "overlap":
+        target = proof / "new"
+    elif problem == "occupied":
+        target.mkdir()
+    elif problem == "directory":
+        proof = proof / "files"
+    else:
+        declared = receipt["selection"]["files"]
+        entries = [f for f in receipt["files"] if f["export"]]
+        if problem == "wrong":
+            receipt["packet"] = "other"
+        elif problem == "ordinary":
+            receipt.update(packet=None, selection=None)
+            for f in entries:
+                f["export"] = None
+        elif problem == "traversal":
+            entries[0]["export"] = declared[0]["as"] = "../stolen.docx"
+        elif problem == "role":
+            entries[0]["role"] = "preview"
+        elif problem == "case":
+            declared[1]["as"] = "Manuscript.docx"
+            declared[1]["format"] = "docx"
+        elif problem == "extension":
+            entries[0]["export"] = declared[0]["as"] = "paper.exe"
+        elif problem == "failed":
+            receipt["findings"] = [{"severity": "error"}]
+        elif problem == "unverified":
+            receipt["verification"] = "unchecked"
+        elif problem == "coverage":
+            receipt["coverage"]["blind"]["docx"]["contradicted"] = 1
+        elif problem == "duplicate":
+            receipt["files"].append(dict(entries[0]))
+        receipt["fingerprint"] = fingerprint(receipt["files"])
+        del receipt["receipt_sha256"]
+        receipt["receipt_sha256"] = fingerprint(receipt)
+        path = proof / "receipt.json"
+        path.chmod(0o600)
+        path.write_text(json.dumps(receipt))
+    assert export(proof, target) == 1
+    assert not (tmp_path / "stolen.docx").exists()
+    if problem == "occupied":
+        assert not list(target.iterdir())
+    else:
+        assert not target.exists()
+
+
+@needs_pdf
+@pytest.mark.parametrize("event", ["interrupted", "race", "staged", "installed", "original"])
+def test_export_interruption_rollback_and_competing_creator(tmp_path, monkeypatch, reviewed, event):
+    proof, target = tmp_path / "proof", tmp_path / "send"
+    shutil.copytree(reviewed, proof)
+    copy, install = packet._copy, outputs._rename_new
+
+    def copying(source, staged, item):
+        copy(source, staged, item)
+        if item["format"] == "pdf":
+            if event == "interrupted":
+                raise OSError("out of space")
+            if event == "staged":
+                (staged / item["export"]).write_bytes(b"broken")
+            if event == "original":
+                path = source / item["path"]
+                path.chmod(0o600)
+                path.write_bytes(b"later")
+
+    def installing(source, destination):
+        if destination == target and event == "race":
+            target.mkdir()
+            (target / "other").write_text("keep me")
+        install(source, destination)
+        if destination == target and event == "installed":
+            (target / "manuscript.docx").write_bytes(b"incorrect")
+
+    monkeypatch.setattr(packet, "_copy", copying)
+    monkeypatch.setattr(outputs, "_rename_new", installing)
+    assert export(proof, target) == 1
+    if event == "race":
+        assert (target / "other").read_text() == "keep me"
+    else:
+        assert not target.exists()
+    assert not list(tmp_path.rglob(".makedoc-*"))

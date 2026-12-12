@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Export a named packet from one intact proof with `makedoc pack NAME --from DIR --out NEW_DIR`. Check delivery names, roles, hashes and proof integrity before and after installation.
+
 - Declare named packets with exact profile, format, delivery name and audience. `verify --packet NAME --proof DIR` verifies all selected documents and labels the delivery files in the proof.
 
 - Extend `verify --anonymous` to imports, contact clues, links, embedded media metadata, package parts, review traces and header or footer text. Withhold private values from failure reports.

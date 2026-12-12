@@ -10,6 +10,8 @@ uv run makedoc verify -c testbed/settings/study.yaml --packet review --proof tes
 
 Open `testbed/build/reading/r1/index.html`. The anonymous packet has exactly two proposed uploads, `manuscript.docx` and `supplement.pdf`. Both the article PDF and the supplementary DOCX are private reading copies. The separate `editor` packet selects the authored article, supplement and brief as PDFs. Use a new proof name each time.
 
+After reading those files run `uv run makedoc pack review --from testbed/build/reading/r1 --out testbed/build/handoff/r1`. The handover must contain exactly the two files listed above with hashes matching the proof.
+
 The authored article and blind article share `article.md`. Expect 42 gauges, a 29 mm difference, Table 1, Eq. 1, Fig. 1 and a plain-text Fig. S1 reference. The single supplement figure is Fig. S1. The two-page brief has a graphical abstract without a figure number. The two Markdown sources using `rain.png` have different descriptions. No claim identifier should print.
 
 The small PNGs were generated from the included SVGs using `rsvg-convert -w 1980 rain.svg -o rain.png` and the same command for `coverage.svg`. They are committed so a build needs no drawing tool. Replacing the PNG under the same name is a deliberate test of revision comparisons.

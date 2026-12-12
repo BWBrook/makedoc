@@ -19,7 +19,7 @@ from .build import FORMATS, PDF_ENGINE, BuildError, build_profiles, check_resolv
 from .lint import check_sources
 from .manifest import InputFile, profile_inputs
 from .outputs import check_destinations, destinations
-from .packet import packets, select_packet
+from .packet import pack, packets, select_packet
 from .profile import Profile, load_config, load_profile, profile_names, resolve_profile
 from .refs import load_bibliography_keys
 from .report import Finding, Problem, Report
@@ -81,6 +81,13 @@ def parser() -> argparse.ArgumentParser:
         "--anonymous", action="store_true",
         help="check profiles, sources, PDF and Word files for common identity clues",
     )
+
+    handoff = sub.add_parser("pack", help="copy one named packet from an intact private proof without rebuilding")
+    handoff.add_argument("packet_name", metavar="NAME", help="name used with verify --packet")
+    handoff.add_argument("--from", dest="source", metavar="PROOF", required=True, help="private proof directory")
+    handoff.add_argument("--out", metavar="DIR", required=True, help="new directory for the selected files")
+    handoff.add_argument("--json", action="store_true", help="write one JSON report including the selected hashes")
+    handoff.set_defaults(func=cmd_pack)
 
     check = sub.add_parser(
         "check", help="validate the config, lint the sources and audit citations (no build)"
@@ -265,6 +272,22 @@ def cmd_check(args: argparse.Namespace) -> int:
         if not args.json:
             print(summary)
     return int(bool(report.findings))
+
+
+def cmd_pack(args: argparse.Namespace) -> int:
+    pack(args.packet_name, Path(args.source), Path(args.out), args.report)
+    if not args.json:
+        info = args.report.proof
+        git = info["manuscript_git"]
+        revision = (git["sha"] + (" (local changes)" if git["dirty"] else "")) if git else "No Git revision"
+        print(f"Packet {info['packet']}  {info['created_at_utc']}")
+        print(f"Source  {revision}")
+        print(f"Inputs  {info['input_sha256']}")
+        print(f"File fingerprint  {info['fingerprint']}")
+        for item, path in zip(info["delivery"], args.report.installed, strict=True):
+            print(f"{item['sha256']}  {path}")
+        print("Copied the selected proof. Review and submission remain with you.")
+    return 0
 
 
 def cmd_profiles(args: argparse.Namespace) -> int:
@@ -460,6 +483,10 @@ def main(argv: list[str] | None = None) -> int:
             if report.phase != "resolve":
                 report.not_run.append("resolve")
             report.not_run.extend(["render", "publish"])
+        elif args.command == "pack":
+            phases = ["receipt", "copy", "publish"]
+            if status:
+                report.not_run.extend(phases[phases.index(report.phase) + 1:])
         elif status:
             phases = ["config", "resolve", "render", *(["proof"] if getattr(args, "proof", None) else []), "publish"]
             report.not_run.extend(phases[phases.index(report.phase) + 1:])

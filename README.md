@@ -286,6 +286,16 @@ Run `makedoc profiles` to see packets. Then run `makedoc verify --packet review 
 
 Keep the authored article in a separate packet with `anonymous: false`. Use simple ASCII file names with a matching extension. Names must be unique even when case is ignored. Use a separate ordinary profile proof for a marked-up draft. Packets require resolved review edits.
 
+### Export the copies you actually read
+
+```bash
+makedoc pack review --from proofs/r2 --out handoff/r2
+```
+
+This works offline, even if the project has moved or you have built a newer revision. It reads only the selected proof. Compare the printed date, source revision and file fingerprint with the proof. The new folder contains only the selected files with their delivery names. Add `--json` for individual SHA-256 hashes. Changes to a reviewed file, an extra file, a missing member, a different packet or an occupied destination stop the handover. Use a new, separate directory.
+
+Packing does not record approval or submit anything. Only send the contents of the handover folder after the responsible author has reviewed them.
+
 ## Development
 
 ```bash

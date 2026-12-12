@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import re
+import shutil
 from dataclasses import dataclass
+from pathlib import Path
 
-from .report import Problem
+from .manifest import sha256_file
+from .outputs import fresh_directory, publish, staging_directory
+from .report import Problem, Report
 from .schema import ALLOWED_PACKET_KEYS
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
@@ -133,3 +137,56 @@ def delivery(receipt: dict) -> list[dict]:
         raise Problem("PROOF_INVALID", "Packet filenames or roles have changed.")
     by_export = {f["export"]: f for f in expected if f["export"]}
     return [by_export[f.export] for f in selected.files]
+
+
+def _copy(root: Path, target: Path, item: dict) -> None:
+    source = root / item["path"]
+    if source.is_symlink() or not source.is_file() or source.stat().st_nlink != 1:
+        raise Problem("PROOF_PATH", "A delivery member is no longer an independent file.")
+    with source.open("rb") as src, (target / item["export"]).open("xb") as dst:
+        shutil.copyfileobj(src, dst)
+
+
+def _verify_handoff(root: Path, files: list[dict]) -> None:
+    if (root.is_symlink() or not root.is_dir()
+            or {p.name for p in root.iterdir()} != {f["export"] for f in files}):
+        raise Problem("PACK_FILES", "The handover directory differs from the selected packet.")
+    for item in files:
+        path = root / item["export"]
+        if (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
+                or path.stat().st_size != item["size_bytes"] or sha256_file(path) != item["sha256"]):
+            raise Problem("PACK_CHANGED", "An exported copy differs from the reviewed proof.")
+
+
+def pack(name: str, source: Path, target: Path, report: Report) -> None:
+    """Never consult the project, the build directory, or any rendering tool."""
+    from .receipt import fingerprint, load_snapshot
+
+    report.phase = "receipt"
+    snapshot = load_snapshot(source)
+    receipt = snapshot.receipt
+    if receipt["packet"] != name:
+        raise Problem("PACKET_SELECTION", "Select an intact proof made with verify --packet for this exact name.")
+    report.select(receipt["profiles"])
+    files = delivery(receipt)
+    target = fresh_directory(target, [snapshot.root])
+    git = receipt["build"]["manuscript_git"]
+    info = {"packet": name, "anonymous": receipt["anonymous"], "fingerprint": receipt["fingerprint"],
+            "receipt_sha256": receipt["receipt_sha256"], "created_at_utc": receipt["created_at_utc"],
+            "run_id": receipt["run_id"], "manuscript_git": git, "input_sha256": fingerprint(receipt["inputs"]),
+            "delivery": [{"name": item["export"], "sha256": item["sha256"], "profile": item["profile"],
+                          "format": item["format"], "role": item["role"]} for item in files]}
+
+    def verify(directory: Path) -> None:
+        _verify_handoff(directory, files)
+        snapshot.recheck()
+
+    report.phase = "copy"
+    with staging_directory(target, verify) as pending:
+        for item in files:
+            _copy(snapshot.root, pending.source, item)
+        report.phase = "publish"
+        publish({}, snapshot.recheck, directory=pending)
+    report.proof = info
+    report.installed = [str(target / item["export"]) for item in files]
+    report.results = dict.fromkeys(report.profiles, "ok")
