@@ -124,7 +124,7 @@ local function resolve_image(image, source_dir)
   return image
 end
 
-local function resolve_images(blocks, source_count)
+local function resolve_images(blocks, source_count, ordinals)
   local out = pandoc.List()
   local count, source, complete = 0, nil, false
   local common_dir
@@ -154,6 +154,7 @@ local function resolve_images(blocks, source_count)
       end
     else
       local dir = source and pandoc.path.directory(source)
+      if ordinals then ordinals:insert(count) end
       out:insert(pandoc.walk_block(block, {
         RawBlock = function(raw)
           if raw.format == "makedoc-source" then
@@ -587,7 +588,12 @@ function Pandoc(doc)
   local author_block = meta_blocks(map.author_block)
   doc.meta.makedoc = nil
 
-  local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")))
+  local inventory = { schema = 1, figures = pandoc.List(), placement = config.placement }
+  if setting(map, "inspect", false) then inventory.sources = pandoc.List() end
+  local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")), inventory.sources)
+  -- An independent snapshot before any layout edits. Python reduces this to observations
+  -- and discards the tree before either writer sees the document.
+  local before = inventory.sources and pandoc.MetaBlocks(blocks:clone())
   local metadata = pandoc.Pandoc({}, doc.meta):walk({
     Image = function(image) return resolve_image(image, common_dir) end,
   })
@@ -600,10 +606,11 @@ function Pandoc(doc)
   blocks = place_figures(blocks, figures, config)
   local result = pandoc.Pandoc(blocks, metadata.meta)
   check_figure_links(result, figures)
-  local inventory = { schema = 1, figures = pandoc.List() }
   for _, figure in ipairs(figures) do
     inventory.figures:insert({ id = figure.id, path = figure.image.src, label = figure.label })
   end
-  result.meta["makedoc-inventory"] = pandoc.MetaString(pandoc.json.encode(inventory))
+  result.meta["makedoc-inventory"] = pandoc.MetaMap({
+    index = pandoc.MetaString(pandoc.json.encode(inventory)), before = before,
+  })
   return result
 end

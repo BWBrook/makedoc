@@ -105,12 +105,14 @@ def _resolve(profile: Profile, work: Path) -> tuple[Path, list[str]]:
     return work / "resolved.json", warnings
 
 
-def _parse(profile: Profile, work: Path) -> tuple[dict, Inventory, list[str]]:
+def _parse(profile: Profile, work: Path, *, inspect: bool = False) -> tuple[dict, Inventory, list[str]]:
     """Parse the sources once and arrange them for the profile; both formats build from this."""
     prepared = work / "prepared.md"
     prepared.write_text(prepare_markdown(profile), encoding="utf-8")
     settings = work / "structure.yaml"
-    settings.write_text(yaml.safe_dump(structure_metadata(profile), allow_unicode=True), encoding="utf-8")
+    metadata = structure_metadata(profile)
+    metadata["makedoc"]["inspect"] = inspect
+    settings.write_text(yaml.safe_dump(metadata, allow_unicode=True), encoding="utf-8")
     resolved = work / "resolved.json"
     warnings = _run_pandoc(
         [
@@ -317,6 +319,7 @@ class _Job:
     warnings: list[str]
     images: list[Path]
     rasters: dict[Path, Path]
+    inventory: Inventory
     tex_files: set[Path] = field(default_factory=set)
 
 
@@ -385,10 +388,11 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
             for problem in problems:
                 report.add(problem.finding(profile.name))
             raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
-    document, inventory, warnings = _parse(profile, work)
+    document, inventory, warnings = _parse(profile, work, inspect=verify)
     images, citations = document_resources(document)
     warnings.extend(style_warnings)
     if verify:
+        inventory.check_arrangement(document)
         if anonymous:
             check_source_metadata(document["meta"])
         errors, _ = check_sources(profile, keys, citations)
@@ -408,7 +412,7 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
                 ids = inventory.image_ids(path)
                 raise BuildError(f"{ids}: {exc}" if ids else str(exc)) from exc
     rasters = _plan_rasters(document, images, work) if docx else {}
-    return _Job(profile, work, keep, inputs, warnings, list(images), rasters)
+    return _Job(profile, work, keep, inputs, warnings, list(images), rasters, inventory)
 
 
 def _record_tex_inputs(job: _Job, batch: _BuildInputs) -> None:

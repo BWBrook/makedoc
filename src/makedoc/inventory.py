@@ -1,25 +1,176 @@
-"""Private observations from the structure filter. Never expose these to a writer."""
+"""Private observations of the parsed and arranged document.
+
+The Lua filter decides structure. This reader only observes the two snapshots. In
+particular, the expected occurrences do not come from the arranged document.
+"""
 
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass
+import re
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from .report import Problem
+
+CLAIM = re.compile(r"[CV]\d+$")
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def inline_text(node: object, *, prose: bool = False) -> str:
+    """Visible text or the subset counted in a word budget. Never stringify attributes."""
+    if isinstance(node, list):
+        return "".join(inline_text(n, prose=prose) for n in node)
+    if not isinstance(node, dict):
+        return ""
+    kind, c = node.get("t"), node.get("c")
+    if kind == "Str":
+        return c
+    if kind in ("Space", "SoftBreak", "LineBreak"):
+        return " "
+    if kind in ("Image", "Note", "RawInline"):
+        return " " if prose else ""
+    if kind in ("Math", "Code", "Cite") and prose:
+        return " "
+    if kind in ("Math", "Code"):
+        return c[1]
+    if kind in ("Link", "Span", "Quoted", "Cite"):
+        c = c[1]
+    return inline_text(c, prose=prose)
+
+
+def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
+    items = []
+    section = ""
+    pos = {}
+
+    def add(kind: str, text: str = "", **extra):
+        items.append({**pos, "section": section, "kind": kind, "text": text, **extra})
+
+    def visit(node, *, owner="", context="body"):
+        nonlocal section
+        if isinstance(node, list):
+            for element in node:
+                visit(element, owner=owner, context=context)
+            return
+        if not isinstance(node, dict):
+            return
+        kind, c = node.get("t"), node.get("c")
+        if kind == "Header":
+            section = c[1][0]
+            add("heading", inline_text(c[2]), id=section, level=c[0])
+            visit(c[2])
+            return
+        if kind in ("Para", "Plain"):
+            text = inline_text(c).strip()
+            if text:
+                add("paragraph", text, context=context, prose=inline_text(c, prose=True).strip())
+        elif kind == "Note":
+            add("note")
+            visit(c, context="note")
+            return
+        elif kind == "Div":
+            visit(c[1], owner=c[0][0] or owner, context=context)
+            return
+        elif kind == "Figure":
+            # The reader repeats the Markdown caption as the image's alt inlines.
+            # Count the visible caption once, even when it contains a citation.
+            visit(c[2], owner=c[0][0], context="figure")
+            return
+        elif kind == "Table":
+            add("table", id=c[0][0] or owner)
+            visit(c[1], context="caption")
+            visit(c[3:], context="cell")
+            return
+        elif kind == "Image":
+            attr, caption, (path, _) = c
+            attrs = dict(attr[2])
+            add("image", inline_text(caption), id=attr[0] or owner, path=path,
+                alt=attrs.get("fig-alt", ""), width=attrs.get("width", ""), context=context)
+            visit(caption, context="caption")
+            return
+        elif kind == "Link":
+            add("link", inline_text(c[1]), target=c[2][0], classes=c[0][1], attrs=dict(c[0][2]))
+        elif kind == "Math":
+            add("math", c[1], display=c[0]["t"] == "DisplayMath", id=owner)
+        elif kind == "CodeBlock":
+            add("code", c[1])
+        elif kind in ("RawBlock", "RawInline"):
+            add("raw", c[1], format=c[0])
+        elif kind == "Cite":
+            for citation in c[0]:
+                add("citation", citation["citationId"])
+        elif kind == "Span":
+            keys = [name for name in c[0][1] if CLAIM.fullmatch(name)]
+            if keys:
+                add("claim", inline_text(c[1]), keys=keys)
+        if isinstance(c, list):
+            visit(c, owner=owner, context=context)
+
+    for number, (block, ordinal) in enumerate(zip(blocks, ordinals, strict=True), 1):
+        pos = {"source": ordinal, "block": number}
+        visit(block)
+    return items
 
 
 @dataclass
 class Inventory:
     figures: list[dict]
+    items: list[dict] = field(default_factory=list)
+    planned: list[dict] = field(default_factory=list)
 
     @classmethod
     def take(cls, document: dict) -> Inventory:
-        field = document["meta"].pop("makedoc-inventory", None)
-        if not field or field.get("t") != "MetaString":
+        record = document["meta"].pop("makedoc-inventory", None)
+        if not record or record.get("t") != "MetaMap":
             raise ValueError("No document inventory from the structure filter.")
-        data = json.loads(field["c"])
+        data = json.loads(record["c"]["index"]["c"])
         if data.get("schema") != 1:
             raise ValueError("Unexpected document inventory version.")
-        return cls(data["figures"])
+        result = cls(data["figures"])
+        if "sources" in data:
+            result.items = _observations(record["c"]["before"]["c"], data["sources"])
+            figures = {(f["path"], f["id"]) for f in result.figures}
+            for item in result.items:
+                item["action"] = "printed"
+                if item["kind"] == "image" and (item["path"], item["id"]) in figures:
+                    item["arranged"] = True
+                    if data["placement"] != "in_place":
+                        item["action"] = "moved"
+                if item["kind"] == "raw":
+                    item["action"] = "format-specific"
+        return result
 
     def image_ids(self, source: Path) -> str:
         return ", ".join("#" + fig["id"] for fig in self.figures if fig["path"] == str(source) and fig["id"])
+
+    def check_arrangement(self, document: dict) -> None:
+        """Require every original occurrence even when a deletion leaves no dangling link."""
+        blocks = document["blocks"]
+        self.planned = _observations(blocks, [0] * len(blocks))
+
+        def tokens(items):
+            for item in items:
+                kind = item["kind"]
+                if kind == "image":
+                    yield kind, item["path"]
+                elif kind == "link":
+                    yield kind, item["target"]
+                elif kind in ("citation", "heading", "math", "code", "note", "table", "paragraph"):
+                    yield kind, item["text"]
+
+        missing = Counter(tokens(self.items)) - Counter(tokens(self.planned))
+        if missing:
+            kind, value = next(iter(missing))
+            raise Problem("ARRANGEMENT_LOSS", f"Missing {kind} after arrangement: {value[:100]}")
+        # The image alt alone cannot satisfy a visible caption.
+        visible = [item["text"] for item in self.planned if item["kind"] == "paragraph"]
+        captions = Counter(item["text"] for item in self.items if item.get("arranged") and item["text"])
+        for caption, count in captions.items():
+            if sum(text.endswith(caption) for text in visible) < count:
+                raise Problem("ARRANGEMENT_LOSS", f"Missing visible caption after arrangement: {caption[:100]}")

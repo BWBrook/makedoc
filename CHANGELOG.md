@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In verification, capture a private source inventory before arranging the document. Check occurrences of paragraphs, figures, visible captions, links, citations, equations, headings, notes, code blocks and tables before rendering.
+
 - Add `--json` to check, build and verify. Report stable findings, source locations, per-profile results, measurements, unrun phases and installed paths. Preserve text output and exit status by default.
 
 - Begin v3 development. Use isolated Pandoc defaults for both ordinary and verified builds. Record this policy and the Poppler converter version in build receipts. See [migration notes](MIGRATING.md).
