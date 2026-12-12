@@ -9,6 +9,7 @@ from pathlib import Path
 from .markdown_scan import QUOTE_RE, MarkdownLine, scan_markdown_lines
 from .profile import Profile
 from .refs import audit_references
+from .report import Finding
 
 
 PLACEHOLDER_RE = re.compile(r"\[REF\]")
@@ -25,6 +26,10 @@ class LintError:
     source: Path
     line: int
     message: str
+    code: str = "TABLE_CELLS"
+
+    def finding(self, profile: str) -> Finding:
+        return Finding(self.code, self.message, "source", profile, source=str(self.source), line=self.line)
 
 
 def _separator_width(line: str) -> int:
@@ -103,7 +108,7 @@ def has_manual_citation(text: str) -> bool:
 def lint_source(source: Path) -> list[LintError]:
     errors: list[LintError] = []
     if not source.exists():
-        errors.append(LintError(source=source, line=1, message="Source file not found."))
+        errors.append(LintError(source=source, line=1, message="Source file not found.", code="SOURCE_MISSING"))
         return errors
 
     lines = scan_markdown_lines(source)
@@ -111,7 +116,7 @@ def lint_source(source: Path) -> list[LintError]:
     for line in lines:
         if PLACEHOLDER_RE.search(line.searchable):
             errors.append(
-                LintError(source=source, line=line.line, message="Unresolved placeholder [REF] found.")
+                LintError(source, line.line, "Unresolved placeholder [REF] found.", "PLACEHOLDER")
             )
         if has_manual_citation(line.searchable):
             errors.append(
@@ -119,6 +124,7 @@ def lint_source(source: Path) -> list[LintError]:
                     source=source,
                     line=line.line,
                     message="Possible manual author-year citation found; convert to Pandoc citekeys.",
+                    code="MANUAL_CITATION",
                 )
             )
 
@@ -134,23 +140,25 @@ def lint_sources(sources: list[Path]) -> list[LintError]:
 
 
 def check_sources(profile: Profile, bibliography_keys: set[str],
-                  parsed_keys: set[str] | None = None) -> tuple[list[str], str]:
+                  parsed_keys: set[str] | None = None) -> tuple[list[Finding], str]:
     """Use Pandoc's actual citations when available and the scanner for source locations."""
     sources = [Path(item) for item in profile.manuscript_sources]
     linted = [Path(item) for item in profile.lint_sources]
     errors = lint_sources(linted)
     errors.extend(lint_tables([item for item in sources if item not in linted]))
-    messages = [f"{e.source}:{e.line}: {e.message}" for e in errors]
+    messages = [e.finding(profile.name) for e in errors]
     audit = audit_references(bibliography_keys, sources)
     cited = parsed_keys if parsed_keys is not None else audit.cited
     unknown = cited - audit.bibliography_keys
     located = set()
     for hit in audit.unknown:
         if hit.key in unknown:
-            messages.append(f"{hit.source}:{hit.line}: citation key '{hit.key}' is not in the bibliography")
+            messages.append(Finding("CITATION_UNKNOWN", f"citation key '{hit.key}' is not in the bibliography",
+                                    "source", profile.name, source=str(hit.source), line=hit.line))
             located.add(hit.key)
     for key in sorted(unknown - located):
-        messages.append(f"Pandoc citation key '{key}' is not in the bibliography")
+        messages.append(Finding("CITATION_UNKNOWN", f"Pandoc citation key '{key}' is not in the bibliography",
+                                "source", profile.name))
     summary = (
         f"[{profile.name}] {len(errors)} lint error(s); {len(cited)} keys cited, "
         f"{len(unknown)} unknown, {len(audit.bibliography_keys - cited)} unused in bibliography"

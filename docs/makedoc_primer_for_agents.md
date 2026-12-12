@@ -281,6 +281,10 @@ Tokens cannot nest or span lines. This produces visible traces only. It does not
 
 Set `limits: {max_pdf_pages: 2}` on the brief. `build --pdf` and `verify` check the real pages before replacing any files. Inspect an oversized draft with `--workdir DIR`. A DOCX-only build leaves this limit unmeasured.
 
+### Machine-readable checks
+
+Use `--json` on check, build or verify for a versioned result. Read `findings` for source locations and remedies. Check exit status, `not_run` and `installed` before using outputs. A staged profile can belong to a failed batch. Keep the report private.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

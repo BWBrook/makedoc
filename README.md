@@ -185,6 +185,12 @@ Pin makedoc by release tag, as in the `uvx` command above, or by commit hash for
 
 Add `limits: {max_pdf_pages: 2}` to a brief profile to enforce a positive, whole-page limit. Every build that writes this PDF checks the count and paper size before installing any selected output. Use `--workdir DIR` to see the first excess page in `out.pdf`. A DOCX-only build reports that the PDF was not measured. `verify` always checks the declared paper size, allowing rotation and rounding within one point.
 
+## Command reports
+
+Use `check --json`, `build --json` or `verify --json` for a single JSON object on stdout, including on configuration and build failures. Schema 1 includes `operation`, `status`, `profiles`, `results`, `findings`, `measurements`, `not_run` and `installed`. A staged profile can have passed its checks even when the command failed and nothing was installed. Use exit status and the installed list before consuming files.
+
+Findings carry a code such as `CITATION_UNKNOWN` or `PDF_PAGE_LIMIT`, a severity, phase and profile. Locations, format and page are null when unknown. Locations in Markdown are one-based. Anonymous mode limits identifying details. All reports are private, including their filenames.
+
 ## Development
 
 ```bash

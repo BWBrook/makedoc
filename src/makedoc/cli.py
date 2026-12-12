@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from .manifest import InputFile, profile_inputs
 from .outputs import check_destinations, destinations
 from .profile import Profile, load_config, load_profile, profile_names, resolve_profile
 from .refs import load_bibliography_keys
+from .report import Finding, Report
 from .validate import validate_profiles
 
 DEFAULT_CONFIG = "settings/build.yaml"
@@ -58,6 +60,7 @@ def parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", help="check sources, build strictly and verify both submission files")
     for action in (build, verify):
         _add_selection(action)
+        action.add_argument("--json", action="store_true", help="write a single JSON command report")
         action.add_argument(
             "--workdir", help="keep intermediate files (prepared.md, layout.tex, LaTeX logs) here"
         )
@@ -76,6 +79,7 @@ def parser() -> argparse.ArgumentParser:
         "check", help="validate the config, lint the sources and audit citations (no build)"
     )
     _add_selection(check)
+    check.add_argument("--json", action="store_true", help="write a single JSON command report")
     check.set_defaults(func=cmd_check)
 
     profiles = sub.add_parser("profiles", help="list the profiles in a config")
@@ -125,9 +129,12 @@ def _selected_profiles(args: argparse.Namespace, config_path: Path) -> tuple[dic
     names = profile_names(config) if args.all else list(dict.fromkeys(args.profile))
     if args.command == "show":
         return config, [resolve_profile(config, name, config_path=config_path) for name in names or [None]]
+    args.report.select(names or [str(config.get("default_profile", ""))])
     profiles, problems = validate_profiles(config, config_path, names)
     for problem in problems:
-        print(f"config: {problem}", file=sys.stderr)
+        args.report.add(Finding("CONFIG_ERROR", problem, "config"))
+        if not args.json:
+            print(f"config: {problem}", file=sys.stderr)
     return config, [] if problems else profiles
 
 
@@ -140,7 +147,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     workdir = Path(args.workdir) if args.workdir else None
     verifying = args.command == "verify"
     for result in build_profiles(profiles, config_file, config, formats, workdir, strict=args.strict,
-                                 verify=verifying, anonymous=args.anonymous):
+                                 verify=verifying, anonymous=args.anonymous, report=args.report):
+        if args.json:
+            continue
         profile = result.profile
         for warning in result.warnings:
             print(f"warning [{profile.name}]: {warning}", file=sys.stderr)
@@ -164,15 +173,27 @@ def cmd_check(args: argparse.Namespace) -> int:
     check_destinations([path, *(p for profile in profiles for p in profile_inputs(profile)),
                         *(Path(p) for profile in profiles for p in profile.lint_sources)],
                        destinations(profiles, FORMATS))
-    failed = False
+    report = args.report
+    report.phase = "source"
     bibliography = cache(load_bibliography_keys)
     for profile in profiles:
-        messages, summary = check_sources(profile, bibliography(Path(profile.bibliography)))
+        report.profile = profile.name
+        try:
+            messages, summary = check_sources(profile, bibliography(Path(profile.bibliography)))
+        except (ValueError, OSError) as exc:
+            report.failure(exc)
+            if not args.json:
+                print(f"error: [{profile.name}] {exc}", file=sys.stderr)
+            continue
         for message in messages:
-            print(message, file=sys.stderr)
-        failed = failed or bool(messages)
-        print(summary)
-    return 1 if failed else 0
+            report.add(message)
+            if not args.json:
+                print(message, file=sys.stderr)
+        if not messages:
+            report.results[profile.name] = "ok"
+        if not args.json:
+            print(summary)
+    return int(bool(report.findings))
 
 
 def cmd_profiles(args: argparse.Namespace) -> int:
@@ -277,8 +298,20 @@ def cmd_csl_fetch(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    args.report = report = Report(args.command, anonymous=getattr(args, "anonymous", False))
+    machine = getattr(args, "json", False)
     try:
-        return args.func(args)
+        status = args.func(args)
     except (BuildError, OSError, ValueError, yaml.YAMLError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+        report.failure(exc)
+        if not machine:
+            print(f"error: {exc}", file=sys.stderr)
+        status = 1
+    if machine:
+        if args.command == "check":
+            report.not_run.extend(["resolve", "render", "publish"])
+        elif status:
+            phases = ["config", "resolve", "render", "publish"]
+            report.not_run.extend(phases[phases.index(report.phase) + 1:])
+        print(json.dumps(report.payload(status), ensure_ascii=False))
+    return status

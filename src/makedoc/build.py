@@ -27,7 +27,7 @@ from .outputs import check_destinations, destinations, publish
 from .prepare import prepare_markdown, structure_metadata
 from .profile import Profile, load_config
 from .refs import load_bibliography_keys
-from .report import collect_warnings, warn
+from .report import Report, collect_warnings, diagnostic, warn
 from .verify import check_source_metadata, verify_installed, verify_outputs
 
 PANDOC_FROM = "markdown+yaml_metadata_block+tex_math_dollars+tex_math_single_backslash"
@@ -369,7 +369,7 @@ def _style_inputs(style: Path, inputs: list[InputFile], batch: _BuildInputs, str
 
 
 def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | None, *,
-             docx: bool, strict: bool, verify: bool, anonymous: bool) -> _Job:
+             docx: bool, strict: bool, verify: bool, anonymous: bool, report: Report) -> _Job:
     work.mkdir()
     if anonymous and profile.author_metadata:
         raise BuildError("Anonymous submission: remove author_metadata from this profile.")
@@ -382,6 +382,8 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
     if not verify:
         problems = lint_tables([Path(path) for path in profile.manuscript_sources])
         if problems:
+            for problem in problems:
+                report.add(problem.finding(profile.name))
             raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
     document, inventory, warnings = _parse(profile, work)
     images, citations = document_resources(document)
@@ -391,7 +393,9 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
             check_source_metadata(document["meta"])
         errors, _ = check_sources(profile, keys, citations)
         if errors:
-            raise BuildError("\n".join(errors))
+            for problem in errors:
+                report.add(problem)
+            raise BuildError("\n".join(map(str, errors)))
     inputs.extend(batch.capture(path) for path in images)
     for path in images:
         if path.suffix.lower() == ".pdf":
@@ -486,8 +490,12 @@ def build_profiles(
     strict: bool = False,
     verify: bool = False,
     anonymous: bool = False,
+    report: Report | None = None,
 ) -> list[BuildResult]:
     """Render privately, then install the selected outputs and their receipts as one set."""
+    report = report or Report("verify" if verify else "build")
+    report.select([p.name for p in profiles])
+    report.phase = "resolve"
     if anonymous and not verify:
         raise BuildError("Use verify --anonymous to check the submission metadata.")
     if verify:
@@ -505,26 +513,32 @@ def build_profiles(
         try:
             check_destinations([config_file.path], targets)
             for index, profile in enumerate(profiles):
+                report.profile = profile.name
                 keep = workdir
                 if keep and len(profiles) > 1:
                     if Path(profile.name).name != profile.name or profile.name == "..":
                         raise BuildError(f"Unsafe work directory name for profile {profile.name!r}.")
                     keep = keep / profile.name
                 jobs.append(_prepare(profile, batch, Path(temp) / str(index), keep,
-                                     docx="docx" in formats, strict=strict, verify=verify, anonymous=anonymous))
+                                     docx="docx" in formats, strict=strict, verify=verify, anonymous=anonymous,
+                                     report=report))
+            report.profile = None
             check_destinations(_protected(jobs), targets)
             failed = True
             try:
                 for job in jobs:
                     profile = job.profile
+                    report.profile, report.phase = profile.name, "render"
                     staged = _render(job, formats, batch)
+                    for warning in job.warnings:
+                        report.add(diagnostic(warning, "render", profile.name, "error" if strict else "warning"))
                     if strict and job.warnings:
                         details = "\n".join(f"warning [{profile.name}]: {w}" for w in job.warnings)
                         raise BuildError(f"{len(job.warnings)} warning(s) with --strict\n{details}")
                     target = manifest_path(profile)
                     manifest = job.work / "manifest.json"
                     checks = None
-                    measurements = {}
+                    measurements = report.measurements.setdefault(profile.name, {})
                     if verify or (profile.limits.max_pdf_pages and "pdf" in formats):
                         checks = verify_outputs(staged, anonymous, profile, pages_only=not verify)
                         measurements["pdf_pages"] = checks["pdf"]["pages"]
@@ -535,6 +549,7 @@ def build_profiles(
                     outputs.update(staged)
                     manifests[target] = manifest
                     results.append(BuildResult(profile, list(staged), target, job.warnings, measurements))
+                    report.results[profile.name] = "staged"
                 failed = False
             finally:
                 _keep_work(jobs, targets, failed=failed)
@@ -547,7 +562,10 @@ def build_profiles(
             def check_outputs() -> None:
                 verify_installed(manifests, outputs)
 
+            report.profile, report.phase = None, "publish"
             publish({**outputs, **manifests}, check_inputs, check_outputs if verify else None)
+            report.installed = [str(p) for p in (*outputs, *manifests)]
+            report.results = dict.fromkeys(report.profiles, "ok")
         except (ValueError, OSError, BuildError) as exc:
             raise BuildError(f"[{profile.name}] {exc}") from exc
     return results

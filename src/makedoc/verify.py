@@ -15,6 +15,7 @@ from zipfile import BadZipFile, ZipFile
 from .docx import EMU_PER_TWIP, R_NS, STANDARD_NAMESPACES as NS, W_NS
 from .manifest import sha256_file
 from .profile import Profile
+from .report import Problem
 from .schema import PAPER_CM
 
 IDENTITY_FIELDS = {
@@ -80,9 +81,11 @@ def _page_geometry(page, number: int, paper: str) -> None:
     for name, box in (("MediaBox", page.mediabox), ("CropBox", page.cropbox)):
         dimensions = sorted(float(side) * float(page.user_unit) for side in (box.width, box.height))
         if not all(math.isclose(actual, target, abs_tol=1) for actual, target in zip(dimensions, expected)):
-            raise ValueError(
+            raise Problem(
+                "PDF_PAPER_SIZE",
                 f"PDF page {number} {name} measures {dimensions[0]:.1f} × {dimensions[1]:.1f} pt. "
-                f"Expected {paper.upper()}. Check margins.paper_size and any custom geometry."
+                f"Expected {paper.upper()}. Check margins.paper_size and any custom geometry.",
+                format="pdf", page=number,
             )
 
 
@@ -96,9 +99,11 @@ def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_o
         if profile:
             limit = profile.limits.max_pdf_pages
             if limit and len(pdf.pages) > limit:
-                raise ValueError(
-                    f"PDF has {len(pdf.pages)} pages, maximum {limit}. "
-                    f"Inspect page {limit + 1} in the draft with --workdir. Previous files retained."
+                raise Problem(
+                    "PDF_PAGE_LIMIT", f"PDF has {len(pdf.pages)} pages, maximum {limit}. "
+                    f"Inspect page {limit + 1} in the draft with --workdir. Previous files retained.",
+                    format="pdf", page=limit + 1, measurements={"pdf_pages": len(pdf.pages)},
+                    remedy=f"Inspect page {limit + 1} in the draft with --workdir.",
                 )
             for number, page in enumerate(pdf.pages, 1):
                 _page_geometry(page, number, profile.margins.paper_size)
