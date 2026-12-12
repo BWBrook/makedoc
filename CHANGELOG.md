@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare distinct PDF passages, signed values and native table rows with the planned text. Report uncertain matches and page breaks separately from contradictions.
+
 - Check actual Word paragraphs, headings, notes, captions, native table cells, maths and title properties during verification. Stop before publication on a contradicted passage.
 
 - Verify local link destinations against the planned identifiers, Word bookmarks and TeX label map. Reject links swapped between otherwise valid targets.

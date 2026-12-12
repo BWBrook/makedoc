@@ -17,6 +17,7 @@ from .docx import EMU_PER_TWIP, R_NS, STANDARD_NAMESPACES as NS, W_NS
 from .evidence import Evidence
 from .links import pdf_links, word_links
 from .manifest import sha256_file
+from .pdftext import pdf_content
 from .profile import Profile
 from .report import Problem
 from .schema import PAPER_CM
@@ -143,6 +144,7 @@ def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_o
                     raise ValueError(f"PDF page {number}: unresolved internal link to {dest!r}.")
                 links.append((number, "" if isinstance(dest, list) else str(dest).removeprefix("/")))
         if evidence:
+            pdf_content(evidence, path, pdf, profile)
             pdf_links(evidence, links, {key: index + 1 for key, target in names.items()
                                         if (index := pdf.get_destination_page_number(target)) is not None})
         return {"pages": len(pdf.pages), "internal_links": len(links)}

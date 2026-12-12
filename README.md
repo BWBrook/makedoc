@@ -237,6 +237,10 @@ Resolved checks and verification record the selected CSL records by key and SHA-
 
 Verification reads the final DOCX after layout. It joins split runs in reading order, checks literal passages around citations and equations, and checks table rows and cells separately. A missing paragraph or a lost minus sign in an ordinary cell fails. Finding a native Word equation confirms its presence. Check the equation itself, complex fields and ambiguous matches in the proof.
 
+### Reading the PDF checks
+
+When available, `pdftotext` locates words and their positions. Makedoc recognises ligatures and line-end hyphenation. It checks for changed numbers in otherwise identical wording and for vanished text between two distinct neighbours. Ambiguous text, visual maths, complex tables and page breaks still need a reader. If positioned text is unavailable, the basic PDF reader can supply some matches. Missing evidence stays explicit.
+
 ## Development
 
 ```bash

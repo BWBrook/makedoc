@@ -1,6 +1,7 @@
 """Plant failures before hashing. A structural pass on the same bytes is the control."""
 
 import json
+import shutil
 from io import BytesIO
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -178,3 +179,47 @@ def test_word_split_runs_and_equation_uncertainty(tmp_path, control):
     for kind in ("native_math", "table", "note", "caption", "paragraph"):
         assert any(o["kind"] == kind and o["status"] == "confirmed" for o in results["observations"])
     assert any(o["kind"] == "math" and o["status"] == "needs_inspection" for o in results["observations"])
+
+
+@needs_pdf
+@pytest.mark.parametrize("before,after,reason", [
+    ("All recorders started at the same time.", "", "No text between"),
+    ("**−2.31**", "**2.31**", "signed value"),
+    ("|       −2.31 |", "|        2.31 |", "table row"),
+])
+def test_pdf_contradictions_require_distinct_context(tmp_path, control, before, after, reason):
+    if not shutil.which("pdftotext"):
+        pytest.skip("Positioned evidence needs Poppler")
+    source, inventory, aux = control
+    text = (source.parent / "main.md").read_text()
+    assert text.count(before) == 1
+    profile = manuscript(tmp_path, text.replace(before, after), figures={"placement": "in_place"},
+                         line_numbering="none")
+    path, = build.build_profile(profile, tmp_path / "build.yaml", ("pdf",)).outputs
+    assert verify_outputs({path: path}, False)["pdf"]["pages"] > 0
+    evidence = Evidence(inventory, aux)
+    with pytest.raises(ValueError, match=reason):
+        verify_outputs({path: path}, False, profile, evidence=evidence)
+
+
+def test_ambiguous_pdf_evidence_and_ligatures_do_not_invent_an_alarm():
+    from makedoc.pdftext import _changed_number, _literal, _page
+    pages = [_page(["42", "A ﬁeld sta-", "tion had −2.31 mm.", "42"]),
+             _page(["The catchment received 78 mm.", "The catchment received 79 mm."])]
+    assert _literal("42", pages) is None
+    assert _literal("absent", pages) is None
+    assert "field station had −2.31" in pages[0].joined
+    assert _changed_number("The catchment received 80 mm.", pages) is None
+    assert _changed_number("2.31", pages) is None
+    assert _changed_number("A field station had -2.31 mm.", pages) is None
+
+
+@needs_pdf
+def test_text_extraction_is_optional_and_may_be_inconclusive(tmp_path, control, monkeypatch):
+    from makedoc import pdftext
+    source, inventory, aux = control
+    path = source / "p.pdf"
+    monkeypatch.setattr(pdftext, "extract_pages", lambda *args: ([], False))
+    results = verify_outputs({path: path}, False, evidence=Evidence(inventory, aux))
+    paragraphs = [o for o in results["observations"] if o["kind"] == "paragraph"]
+    assert paragraphs and all(o["status"] == "not_run" for o in paragraphs)
