@@ -199,6 +199,8 @@ For a separate supplement, set `imports: {supplement: si}` on the article profil
 
 Put one captioned native table inside a top-level fenced div opening with `::: {#tbl-sites .numbered}` and closing with `:::` on its own line. `[](#tbl-sites){.xref}` prints “Table 1”. Tables have a separate counter. Both formats retain native cells. Keep the caption inside the div.
 
+For an equation use a top-level `::: {#eq-loss .numbered}` div containing exactly one display such as `$$ L = x - y $$`. Close with `:::`. Write `[](#eq-loss){.xref}` for “Eq. 1” or `[](#eq-loss){.number}` for “1”. Leave out manual `\tag` and `\label`. The PDF uses a right-aligned equation tag and Word retains editable maths. Inspect unusually wide equations.
+
 ## Development
 
 ```bash

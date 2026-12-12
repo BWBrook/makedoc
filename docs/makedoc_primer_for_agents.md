@@ -293,6 +293,8 @@ To refer to another document, declare `imports: {supplement: si}` on the referri
 
 For a numbered table wrap one captioned Markdown table in a top-level `::: {#tbl-sites .numbered}` div. Close it with `:::`. Refer to it with `[](#tbl-sites){.xref}`.
 
+For an equation, wrap a single `$$ ... $$` display in a top-level `::: {#eq-loss .numbered}` div. `[](#eq-loss){.xref}` prints “Eq. 1”. Avoid manual tags. Inspect the Word equation and the PDF tag after a revision.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

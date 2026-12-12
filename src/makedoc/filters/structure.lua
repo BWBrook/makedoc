@@ -501,7 +501,7 @@ end
 -- editable cells. An explicit label prevents a second caption counter in LaTeX.
 local function numbered_blocks(blocks)
   local out, objects = pandoc.List(), {}
-  local tables = 0
+  local tables, equations = 0, 0
   for _, block in ipairs(blocks) do
     if block.t == "Div" and block.classes:includes("numbered") then
       local id = block.identifier
@@ -522,8 +522,21 @@ local function numbered_blocks(blocks)
         out:insert(pandoc.RawBlock("latex", "\\Needspace{5\\baselineskip}"))
         out:insert(pandoc.Para(line))
         out:insert(item)
+      elseif id:match("^eq%-.+") then
+        if #block.content ~= 1 or item.t ~= "Para" or #item.content ~= 1 or item.content[1].t ~= "Math"
+            or item.content[1].mathtype ~= "DisplayMath" then
+          fail("#" .. id .. " must contain one display equation.")
+        end
+        local formula = item.content[1]
+        if formula.text:match("\\tag%s*[%*{]") or formula.text:match("\\label%s*{") then
+          fail("Remove the manual tag or label from #" .. id .. " before automatic numbering.")
+        end
+        equations = equations + 1
+        objects[id] = {id = id, kind = "equation", label = "Eq. " .. equations, number = tostring(equations)}
+        local attr = pandoc.Attr(id, {}, {["custom-style"] = "MakedocEquationLabel"})
+        out:insert(pandoc.Para({formula, pandoc.Span({pandoc.Str("(" .. equations .. ")")}, attr)}))
       else
-        fail("Use a stable #tbl-... ID on a .numbered table.")
+        fail("Use #tbl-... for a numbered table or #eq-... for a numbered equation.")
       end
     else
       out:insert(block)

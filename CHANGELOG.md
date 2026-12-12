@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support linked equations with an independent counter, right-aligned PDF tags and editable Word maths. Reject ambiguous displays and manual tags inside numbered wrappers.
+
 - Support explicitly numbered native tables with linked references and a shared caption in both formats. Reject nested, ambiguous or incomplete numbered wrappers.
 
 - Resolve `imports` across related profiles, including reciprocal references. Keep external labels as plain text and record the dependency hashes. Reserve the `makedoc-imports` metadata key.

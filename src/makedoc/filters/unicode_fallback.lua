@@ -272,9 +272,22 @@ local function add_layout(meta)
   return meta
 end
 
+-- Preserve display maths in the shared document for the Word writer. Only the
+-- LaTeX writer needs an amsmath tag in place of the generated number span.
+local function equation_tag(para)
+  local formula, label = para.content[1], para.content[2]
+  if #para.content == 2 and formula.t == "Math" and formula.mathtype == "DisplayMath"
+      and label.t == "Span" and label.attributes["custom-style"] == "MakedocEquationLabel" then
+    local number = assert(pandoc.utils.stringify(label):match("^%((%d+)%)$"))
+    formula.text = formula.text .. "\\tag{" .. number .. "}"
+    return pandoc.Para({pandoc.Span({formula}, pandoc.Attr(label.identifier))})
+  end
+end
+
 return {
   { Meta = add_layout },
   { Meta = keep_plain_metadata },
+  { Para = equation_tag },
   { Header = heading_with_bookmark },
   { Str = replace },
 }

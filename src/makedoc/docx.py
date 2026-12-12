@@ -401,6 +401,35 @@ def _fit_drawings(root: ET.Element, width: int, height: int, line_spacing: str) 
                 node.set("cy", str(round(int(node.get("cy")) * scale)))
 
 
+def _number_equations(root: ET.Element, width: int) -> None:
+    """Join Pandoc's display and number paragraphs with a centred and a right tab."""
+    body = root.find("w:body", NS)
+    if body is None:
+        return
+    children = list(body)
+    for index, label in enumerate(children):
+        if label.find("w:r/w:rPr/w:rStyle[@w:val='MakedocEquationLabel']", NS) is None:
+            continue
+        previous = children[index - 1] if index else None
+        display = previous.find("m:oMathPara", STANDARD_NAMESPACES) if previous is not None else None
+        maths = display.findall("m:oMath", STANDARD_NAMESPACES) if display is not None else []
+        if (len(maths) != 1 or not re.fullmatch(r"\(\d+\)", "".join(label.itertext()).strip())
+                or label.find("w:bookmarkStart", NS) is None):
+            raise ValueError("Cannot pair a numbered equation with its native Word display and bookmark.")
+        props = _paragraph_properties(previous)
+        tabs = _set_child(props, "tabs")
+        for alignment, position in (("center", width // 2), ("right", width)):
+            ET.SubElement(tabs, f"{{{W_NS}}}tab",
+                          {f"{{{W_NS}}}val": alignment, f"{{{W_NS}}}pos": str(position)})
+        _set_child(props, "jc", val="left")
+        previous.remove(display)
+        for part in (maths[0], *(item for item in label if item.tag != PPR_TAG)):
+            if part is maths[0] or part.tag == f"{{{W_NS}}}bookmarkStart":
+                ET.SubElement(ET.SubElement(previous, f"{{{W_NS}}}r"), f"{{{W_NS}}}tab")
+            previous.append(part)
+        body.remove(label)
+
+
 def normalize_document_layout(document_xml: bytes, *, paper_size: str,
                               margins: dict[str, float], margin_unit: str, line_spacing: str = "single") -> bytes:
     root = ET.fromstring(document_xml)
@@ -416,6 +445,7 @@ def normalize_document_layout(document_xml: bytes, *, paper_size: str,
             page_margins.attrib.setdefault(f"{{{W_NS}}}{name}", value)
     text_width_twips = width - round(margins["left"] * factor) - round(margins["right"] * factor)
     text_height_twips = height - round(margins["top"] * factor) - round(margins["bottom"] * factor)
+    _number_equations(root, text_width_twips)
     for paragraph in root.findall(".//w:p", NS):
         # Empty source/page-break paragraphs and image-only paragraphs are
         # layout, not prose. Keep their lines out of manuscript line numbering.

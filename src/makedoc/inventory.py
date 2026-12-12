@@ -41,7 +41,8 @@ def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False) 
         return c[1]
     if unlabelled and kind == "Link" and {"xref", "number"}.intersection(c[0][1]):
         return ""
-    if unlabelled and kind == "Span" and dict(c[0][2]).get("custom-style") == "MakedocTableLabel":
+    if unlabelled and kind == "Span" and dict(c[0][2]).get("custom-style") in (
+            "MakedocTableLabel", "MakedocEquationLabel"):
         return ""
     if kind in ("Link", "Span", "Quoted", "Cite"):
         c = c[1]

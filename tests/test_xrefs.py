@@ -114,3 +114,46 @@ def test_numbered_tables_retain_native_cells_and_only_one_caption(tmp_path):
 def test_malformed_table_wrappers_fail(tmp_path, wrong):
     with pytest.raises(BuildError, match="table|numbered|top level"):
         resolve(manuscript(tmp_path, wrong))
+
+
+
+@needs_pdf
+@needs_poppler
+def test_equations_have_an_independent_counter_and_editable_word_maths(tmp_path):
+    table = numbered_table("tbl-field", "Counted sites.")
+    manuscript(tmp_path, "# Results\n\n" + table + r"""
+
+Compare [](#eq-rate){.xref} with [](#eq-total){.xref} and [](#tbl-field){.xref}.
+
+::: {#eq-total .numbered}
+
+$$ S = \sum_{i=1}^n x_i $$
+
+:::
+
+::: {#eq-rate .numbered}
+
+$$ r = \frac{S}{n} $$
+
+:::
+""")
+    assert main(["verify", "-c", str(tmp_path / "build.yaml")]) == 0
+    with ZipFile(tmp_path / "out/p.docx") as archive:
+        root = ET.fromstring(archive.read("word/document.xml"))
+    maths = [p for p in root.findall(".//w:p", W_NS) if p.find("{*}oMath") is not None]
+    assert len(maths) == 2
+    assert maths[0].find(".//{*}nary") is not None and maths[1].find(".//{*}f") is not None
+    for n, p in enumerate(maths, 1):
+        assert "".join(p.itertext()).endswith(f"({n})")
+        assert p.find("w:bookmarkStart", W_NS) is not None
+        assert len(p.findall("w:pPr/w:tabs/w:tab", W_NS)) == 2
+    for body in ["".join(root.itertext()), squash(pdf_text(tmp_path / "out/p.pdf"))]:
+        assert "Compare Eq. 2 with Eq. 1 and Table 1." in body
+        assert body.count("(1)") == body.count("(2)") == 1
+
+
+@needs_pandoc
+@pytest.mark.parametrize("body", ["$a=b$", "$$ a=b $$\n\nText", r"$$ a=b \tag{3} $$", r"$$ a=b \label{test} $$"])
+def test_ambiguous_equations_rejected(tmp_path, body):
+    with pytest.raises(BuildError, match="display equation|manual tag"):
+        resolve(manuscript(tmp_path, f"::: {{#eq-result .numbered}}\n\n{body}\n\n:::"))
