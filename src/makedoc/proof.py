@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from .inventory import digest
 from .markup import raw_role
 from .outputs import fresh_directory
+from .preview import Gallery
 from .receipt import SCHEMA, copy_member, fingerprint, load_snapshot, seal, write_json
 from .report import Report
 
@@ -33,7 +34,7 @@ def _file_name(index: int, stem: str, fmt: str) -> str:
     return f"files/{index:03d}-{slug}.{fmt}"
 
 
-def _index(job: _Job, manifest: dict) -> dict:
+def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
     profile, inv = job.profile, job.inventory
     sources = [Path(path).name for path in profile.manuscript_sources]
     inputs = {i.path: i.record["sha256"] for i in job.inputs}
@@ -41,6 +42,12 @@ def _index(job: _Job, manifest: dict) -> dict:
     observations = manifest["verification"]["observations"]
     locations, sections, items = {}, {}, []
     for detail in observations:
+        if detail["status"] in ("needs_inspection", "not_run") and detail.get("plan"):
+            planned = inv.planned[detail["plan"] - 1]
+            if planned["kind"] != "raw":
+                detail["excerpt"] = _short(planned["text"], 100)
+            if not planned.get("source") and profile.author_metadata and planned["kind"] == "paragraph":
+                detail["origin"] = Path(profile.author_metadata).name
         if detail["format"] == "pdf" and detail["page"] and detail["kind"] != "link":
             locations.setdefault((detail["source"], detail["block"]), set()).add(detail["page"])
     for item in inv.items:
@@ -70,6 +77,7 @@ def _index(job: _Job, manifest: dict) -> dict:
         if kind == "image":
             path = Path(item["path"])
             entry.update(alt=item["alt"], width=item["width"], artwork_sha256=inputs.get(path),
+                         thumbnail=gallery.picture(path, inputs.get(path)),
                          label=inv.labels.get(item["id"], {}).get("label", ""))
         if kind == "raw":
             entry.update(format=item["format"], text="")
@@ -101,10 +109,11 @@ class Proof:
         from .proof_html import render
 
         files, documents, input_sets = [], {}, {}
+        gallery = Gallery(root)
         for job in jobs:
             manifest = json.loads((job.work / "manifest.json").read_bytes())
             name = job.profile.name
-            documents[name] = _index(job, manifest)
+            documents[name] = _index(job, manifest, gallery)
             input_sets[name] = [file.record["sha256"] for file in job.inputs]
             for item in manifest["outputs"]:
                 path = Path(item["path"])

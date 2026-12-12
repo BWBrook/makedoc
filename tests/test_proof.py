@@ -141,3 +141,21 @@ def test_occupied_proof_and_failed_staging_leave_previous_outputs(tmp_path, caps
     assert older.read_bytes() == b"old copy" and not target.exists()
     assert list(older.parent.iterdir()) == [older]
     assert not list(tmp_path.rglob(".makedoc-*"))
+
+
+@needs_pdf
+def test_gallery_uses_safe_shared_previews_and_escaped_alt(tmp_path):
+    from support import TESTBED
+    original = TESTBED / "study/rain.png"
+    manuscript(tmp_path, f'# Report\n\n![]({original}){{#fig-brief width=30% fig-alt="North < south?"}}\n\n'
+               f'![Average.]({original}){{#fig-main width=30% fig-alt="Photo & map."}}',
+               figures={"placement": "in_place"})
+    target = tmp_path / "proof"
+    assert main(["verify", "-c", str(tmp_path / "build.yaml"), "--proof", str(target)]) == 0
+    snap = load_snapshot(target)
+    assert len(list((target / "media").iterdir())) == 1
+    entries = [i for i in snap.details["profiles"]["p"]["items"] if i["kind"] == "image"]
+    assert entries[0]["thumbnail"] == entries[1]["thumbnail"]
+    page = (target / "index.html").read_text()
+    assert "North &lt; south?" in page and "Photo &amp; map." in page and "dpi" in page
+    assert_links(target)

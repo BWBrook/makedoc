@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show per-use artwork, alt text and measured placement in an offline proof. Give uncertain passages a short excerpt or origin.
+
 - Add `verify --proof DIR`. Install a fresh private offline report, a versioned receipt, inspection details and read-only copies of the verified documents under the batch rollback guard.
 
 - Extend batch publication to a fresh directory with exclusive installation, pre- and post-copy checks and rollback of earlier files.

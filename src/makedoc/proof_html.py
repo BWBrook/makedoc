@@ -28,6 +28,8 @@ def _location(receipt: dict, name: str, doc: dict, item: dict) -> str:
         parts.append(e(section))
     if index := item.get("source"):
         parts.append(e(doc["sources"][index - 1]) + " · block " + e(item["block"]))
+    elif origin := item.get("origin"):
+        parts.append(e(origin))
     if page := item.get("page"):
         path = _member(receipt, name, "pdf")["path"]
         parts.append(link(f"{path}#page={int(page)}", f"PDF p. {page}"))
@@ -80,9 +82,11 @@ def _attention(receipt: dict, docs: dict) -> str:
         obs = observations[0]
         item = next((i for i in docs[name]["items"] if i["source"] == source and i["block"] == block
                      and i["kind"] == kind), {})
-        excerpt = e(item.get("text", ""))
+        excerpt = e(item.get("text") or obs.get("excerpt", ""))
         location = _location(receipt, name, docs[name], obs)
-        heading = e(kind.replace("_", " ").capitalize())
+        heading = e({"math": "Equation", "paragraph": "Passage"}.get(kind, kind.replace("_", " ").capitalize()))
+        if obs.get("origin"):
+            heading = "Author block"
         if identifier and len(identifier) < 70:
             heading += " · " + e(identifier)
         reasons = dict.fromkeys(e(o["format"].upper() + " · " + o["reason"]) for o in observations)
@@ -92,6 +96,53 @@ def _attention(receipt: dict, docs: dict) -> str:
     if not rows:
         return heading + '<p>No additional machine flags. Read the complete copies before sharing.</p></section>'
     return heading + '<div class="panel">' + "".join(rows) + '</div></section>'
+
+
+def _picture(image: dict, caption: str = "") -> str:
+    if not image.get("thumbnail"):
+        return '<p class="muted">Open the document to inspect this artwork.</p>'
+    path = e(image["thumbnail"])
+    alt = e(image.get("alt") or image.get("text") or "Artwork preview")
+    return (f'<figure><a href="{path}"><img loading="lazy" src="{path}" alt="{alt}"></a>'
+            f'<figcaption>{e(caption)}</figcaption></figure>')
+
+
+def _size(placed: dict) -> str:
+    if not placed.get("placed_mm"):
+        return ""
+    size = " × ".join(f"{round(x, 1):g}" for x in placed["placed_mm"]) + " mm"
+    if dpi := placed.get("placed_dpi") or placed.get("preview_dpi"):
+        size += " · " + " × ".join(str(round(x)) for x in dpi) + " dpi"
+        if "preview_dpi" in placed:
+            size += " preview"
+    return size
+
+
+def _figures(receipt: dict, docs: dict) -> str:
+    rows = []
+    for name, doc in docs.items():
+        for item in doc["items"]:
+            if item["kind"] != "image":
+                continue
+            measurements = [v for v in doc["measurements"].get("artwork", []) if v["id"] == item["id"]]
+            sizes = []
+            if len(measurements) == 1:
+                use = measurements[0]
+                for fmt, data in (("PDF", use.get("pdf", {})), ("Word", use)):
+                    if value := _size(data):
+                        sizes.append(f'<div class="meta">{fmt} · {e(value)}</div>')
+            label = item["label"] or "Unnumbered graphic"
+            description = e(item["alt"]) or "No separate description supplied."
+            rows.append(
+                f'<div class="panel"><div class="meta">{_location(receipt, name, doc, item)}</div>'
+                f'<h3>{e(label)} &nbsp; <small>{e(item["id"])}</small></h3>'
+                f'{_picture(item, item["text"])}<p><strong>Alternative text</strong> &nbsp; {description}</p>'
+                f'{"".join(sizes)}</div>'
+            )
+    if not rows:
+        return ""
+    return ('<section id="art"><h2>Artwork and descriptions</h2><div class="grid">'
+            + "".join(rows) + "</div></section>")
 
 
 def _claims(receipt: dict, docs: dict) -> str:
@@ -147,6 +198,10 @@ def render(receipt: dict, details: dict) -> str:
     git = receipt["build"]["manuscript_git"] or {}
     revision = git.get("sha", "")[:10] + (" (local changes)" if git.get("dirty") else "")
     byline = f"{date} · {revision}" if revision else date
+    art, claims = _figures(receipt, docs), _claims(receipt, docs)
+    nav = link("#art", "Artwork") if art else ""
+    if claims:
+        nav += link("#claims", "Claims")
     blind = ("<p>Check acknowledgements, self-references, figures and repository links for identity clues. "
              "Machine checks cannot certify anonymity.</p>" if receipt["anonymous"] else "")
     return f"""<!doctype html>
@@ -155,10 +210,10 @@ def render(receipt: dict, details: dict) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>{e(title)} · Private proof</title><style>{css}</style></head>
 <body><nav><a class="wordmark" href="#top">makedoc<span>Private proof</span></a>
-<div class="flex"><a href="#files">Files</a><a href="#inspect">Inspect</a><a href="#evidence">Checks</a></div></nav>
+<div class="flex"><a href="#files">Files</a><a href="#inspect">Inspect</a>{nav}<a href="#evidence">Checks</a></div></nav>
 <main id="top"><header><div class="flex"><span class="eyebrow">{e(byline)}</span><span class="tag">Machine checks passed</span></div>
 <h1>{e(title)}</h1><div class="flex"><p>Full reading · {profiles} · {count} verified files</p>
 <span class="num">{e(receipt["fingerprint"][:12])}</span></div></header>
 <aside class="notice"><h3>Read these copies before sharing</h3><p>Review each document in full. Check the figures, captions, equations and page breaks. Keep this folder private.</p>{blind}</aside>
-{_documents(receipt, docs)}{_attention(receipt, docs)}{_claims(receipt, docs)}{_evidence(receipt, docs)}
+{_documents(receipt, docs)}{_attention(receipt, docs)}{art}{claims}{_evidence(receipt, docs)}
 </main><footer class="flex">Private working copy · {e(date)} UTC<a href="#top">Back to top ↑</a></footer></body></html>"""

@@ -251,6 +251,8 @@ Run `makedoc verify --all --proof proofs/r1` and open `proofs/r1/index.html` loc
 
 Keep the directory private and intact. Ignore the proof tree in your paper’s Git configuration or put it outside the checkout. Proofs detect substitutions against a trusted receipt. They cannot authenticate a replacement of the entire proof and receipt together. A failed installation restores the earlier batch where possible. This is protection against handled errors, without a guarantee across a power loss.
 
+The proof gallery shows a local preview, the printed caption, the supplied description and available measurements for each use. It renders ordinary raster images and single-page PDFs when supported. Inspect unsupported or very large images directly in the finished copies. A preview never substitutes for supplied artwork.
+
 ## Development
 
 ```bash
