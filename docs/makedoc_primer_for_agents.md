@@ -289,6 +289,8 @@ Use `--json` on check, build or verify for a versioned result. Read `findings` f
 
 Prefer `[](#fig-map){.xref}` for a full label or `Fig. [](#fig-map){.number}a` for a panel. Keep the brackets empty. The published labels follow source order on rebuild. Handwritten references stay as written.
 
+To refer to another document, declare `imports: {supplement: si}` on the referring profile and use `[](#fig-sites-s1){.xref from=supplement}`. The destination has to exist in profile `si`. It is printed as text. Select both profiles for a joint delivery.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

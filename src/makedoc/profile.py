@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+import re
+from dataclasses import asdict, dataclass, field
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,7 @@ class Profile:
     review_markup: ReviewMarkup
     fonts: dict[str, str]
     limits: Limits = Limits()
+    imports: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -136,6 +138,7 @@ class Profile:
             "review_markup": self.review_markup.to_dict(),
             "fonts": dict(self.fonts),
             "limits": {k: v for k, v in asdict(self.limits).items() if v is not None},
+            "imports": dict(self.imports),
         }
 
 
@@ -567,6 +570,14 @@ def resolve_profile(
         else Path.cwd().resolve()
     )
     selected_name, raw_profile = _select_profile(config, profile_name)
+    imports = raw_profile.get("imports", {})
+    if not isinstance(imports, dict):
+        raise ValueError("imports must map aliases to profile names.")
+    for alias, target in imports.items():
+        if not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", alias):
+            raise ValueError(f"Invalid import alias {alias!r}. Use a short name such as supplement.")
+        if not isinstance(target, str) or target not in config["profiles"] or target == selected_name:
+            raise ValueError(f"Import {alias!r} must name another profile, found {target!r}.")
 
     values = _resolve_profile_values(raw_profile, config_dir=config_dir)
     manuscript_sources = values["manuscript_sources"]
@@ -620,6 +631,7 @@ def resolve_profile(
         review_markup=review_markup,
         fonts=_resolve_fonts(raw_profile),
         limits=_resolve_limits(raw_profile),
+        imports=imports,
     )
 
 

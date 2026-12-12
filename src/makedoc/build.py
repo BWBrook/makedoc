@@ -27,8 +27,9 @@ from .markdown_scan import scan_markdown_lines
 from .outputs import check_destinations, destinations, publish
 from .prepare import prepare_markdown, structure_metadata
 from .profile import Profile, load_config
+from .references import dependencies, expand, import_labels
 from .refs import load_bibliography_keys
-from .report import Finding, Report, collect_warnings, diagnostic, warn
+from .report import Finding, Problem, Report, collect_warnings, diagnostic, warn
 from .verify import check_source_metadata, verify_installed, verify_outputs
 
 PANDOC_FROM = "markdown+yaml_metadata_block+tex_math_dollars+tex_math_single_backslash"
@@ -445,11 +446,53 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
             finding = diagnostic(message, "resolve", profile.name)
             finding.source = str(path)
             report.add(finding)
-    rasters = _plan_rasters(document, images, work) if docx else {}
+    rasters = _plan_rasters(document, images, work) if docx and not inventory.imports else {}
     return _Job(profile, work, keep, inputs, warnings, list(images), rasters, inventory)
 
 
-def check_resolved(profiles: list[Profile], config_file: InputFile, report: Report) -> None:
+def _linked_document(job: _Job, labels: dict, docx: bool) -> None:
+    resolved = job.work / "resolved.json"
+    source = job.work / "imports.json"
+    document = json.loads(resolved.read_bytes())
+    document["meta"]["makedoc-imports"] = {"t": "MetaString", "c": json.dumps(labels)}
+    source.write_text(json.dumps(document), encoding="utf-8")
+    job.warnings.extend(_run_pandoc([
+        str(source), _data_dir(job.work), "--from", "json", "--to", "json",
+        f"--lua-filter={FILTERS / 'imports.lua'}", "-o", str(resolved),
+    ], "cross-document references"))
+    document = json.loads(resolved.read_bytes())
+    if job.inventory.planned:
+        job.inventory.observe_plan(document)
+    if docx:
+        job.rasters = _plan_rasters(document, document_resources(document)[0], job.work)
+
+
+def _connect(jobs: list[_Job], report: Report, *, docx: bool = False) -> None:
+    profiles = {job.profile.name: job.profile for job in jobs}
+    indexes = {job.profile.name: job.inventory for job in jobs}
+    snapshots = {job.profile.name: list(job.inputs) for job in jobs}
+    for job in jobs:
+        if not (job.profile.imports or job.inventory.imports):
+            continue
+        report.profile = name = job.profile.name
+        try:
+            inputs = {entry.path: entry for entry in job.inputs}
+            for other in dependencies(job.profile, profiles):
+                inputs.update({entry.path: entry for entry in snapshots[other]})
+            job.inputs = list(inputs.values())
+            labels = import_labels(job.profile, indexes)
+            if labels:
+                report.measurements.setdefault(name, {})["references"] = job.inventory.imports
+                if report.operation != "check" and name in report.profiles:
+                    _linked_document(job, labels, docx)
+        except Problem as exc:
+            if report.operation != "check":
+                raise
+            report.add(Finding(exc.code, str(exc), "resolve", name))
+    report.profile = None
+
+
+def check_resolved(profiles: list[Profile], config_file: InputFile, config: dict, report: Report) -> None:
     """Run the build's reader and checks without starting either writer."""
     report.phase = "resolve"
     require_tools(())
@@ -457,17 +500,17 @@ def check_resolved(profiles: list[Profile], config_file: InputFile, report: Repo
     batch = _BuildInputs(config_file, targets)
     jobs = []
     with tempfile.TemporaryDirectory(prefix="makedoc-check-") as temp:
-        for index, profile in enumerate(profiles):
+        for index, profile in enumerate(expand(profiles, config, config_file.path)):
             report.profile = profile.name
             try:
                 job = _prepare(profile, batch, Path(temp) / str(index), None, docx=False, strict=True,
                                verify=True, anonymous=False, report=report)
                 jobs.append(job)
-                if report.results[profile.name] != "failed":
-                    report.results[profile.name] = "ok"
+                if report.results.get(profile.name) != "failed":
+                    report.results[profile.name] = "ok" if profile.name in report.profiles else "indexed"
             except (BuildError, OSError, ValueError) as exc:
                 report.failure(exc)
-    report.profile = None
+        _connect(jobs, report)
     check_destinations(_protected(jobs), targets)
     for entry in batch.files.values():
         entry.verify()
@@ -574,18 +617,23 @@ def build_profiles(
     with tempfile.TemporaryDirectory(prefix="makedoc-") as temp:
         try:
             check_destinations([config_file.path], targets)
-            for index, profile in enumerate(profiles):
+            for index, profile in enumerate(expand(profiles, config, config_file.path)):
                 report.profile = profile.name
-                keep = workdir
+                selected = index < len(profiles)
+                keep = workdir if selected else None
                 if keep and len(profiles) > 1:
                     if Path(profile.name).name != profile.name or profile.name == "..":
                         raise BuildError(f"Unsafe work directory name for profile {profile.name!r}.")
                     keep = keep / profile.name
-                jobs.append(_prepare(profile, batch, Path(temp) / str(index), keep,
-                                     docx="docx" in formats, strict=strict, verify=verify, anonymous=anonymous,
-                                     report=report))
-            report.profile = None
+                job = _prepare(profile, batch, Path(temp) / str(index), keep,
+                               docx=selected and "docx" in formats, strict=strict, verify=verify,
+                               anonymous=anonymous and selected, report=report)
+                if not selected and strict and job.warnings:
+                    raise BuildError("\n".join(job.warnings))
+                jobs.append(job)
+            _connect(jobs, report, docx="docx" in formats)
             check_destinations(_protected(jobs), targets)
+            jobs = jobs[:len(profiles)]
             failed = True
             try:
                 for job in jobs:
@@ -629,7 +677,7 @@ def build_profiles(
             report.installed = [str(p) for p in (*outputs, *manifests)]
             report.results = dict.fromkeys(report.profiles, "ok")
         except (ValueError, OSError, BuildError) as exc:
-            raise BuildError(f"[{profile.name}] {exc}") from exc
+            raise BuildError(f"[{report.profile or profile.name}] {exc}") from exc
     return results
 
 

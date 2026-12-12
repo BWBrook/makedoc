@@ -468,7 +468,7 @@ local function reference_error(message)
   if preflight then warn(message) else fail(message) end
 end
 
-local function resolve_reference(link, objects, ids)
+local function resolve_reference(link, objects, ids, imports)
   if not automatic(link) then return nil end
   if link.classes:includes("xref") and link.classes:includes("number") then
     return reference_error("Choose one reference form, .xref or .number.")
@@ -479,10 +479,12 @@ local function resolve_reference(link, objects, ids)
   if not link.target:match("^#.+") then
     return reference_error("An automatic link needs a #target: " .. link.target)
   end
-  if link.attributes.from then
-    return reference_error("Undeclared profile import: " .. link.attributes.from)
-  end
   local id = percent_decode(link.target:sub(2))
+  if link.attributes.from then
+    imports:insert({ alias = link.attributes.from, id = id, target = link.target,
+                     form = link.classes:includes("number") and "number" or "label" })
+    return nil  -- resolved after every imported profile has a local index
+  end
   local object = objects[id]
   if not object then
     return reference_error("missing numbered target #" .. id)
@@ -552,8 +554,9 @@ local function check_figure_links(doc, figures, inventory)
     object.ambiguous = object.ambiguous or ids[id] ~= 1 or (numbers[labels[id]] or 0) > 1
   end
   inventory.labels = objects
+  inventory.imports = pandoc.List()
   if requested then
-    return doc:walk({ Link = function(link) return resolve_reference(link, objects, ids) end })
+    return doc:walk({ Link = function(link) return resolve_reference(link, objects, ids, inventory.imports) end })
   end
   return doc
 end
@@ -633,8 +636,10 @@ local function meta_blocks(value)
 end
 
 function Pandoc(doc)
-  if doc.meta["makedoc-inventory"] ~= nil then
-    fail("The metadata key makedoc-inventory is reserved. Rename it in the manuscript.")
+  for _, key in ipairs({"makedoc-inventory", "makedoc-imports"}) do
+    if doc.meta[key] ~= nil then
+      fail("The metadata key " .. key .. " is reserved. Rename it in the manuscript.")
+    end
   end
   local map = doc.meta.makedoc or {}
   preflight = setting(map, "preflight", false)

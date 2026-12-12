@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resolve `imports` across related profiles, including reciprocal references. Keep external labels as plain text and record the dependency hashes. Reserve the `makedoc-imports` metadata key.
+
 - Generate local figure references from empty `.xref` and `.number` links. Preserve manual references and the citation namespace. Reject missing, ambiguous or unnumbered automatic targets.
 
 - Add `check --resolved` to report parsed link, citation and image problems together before rendering. Add `show --origins` and profile-aware `doctor` with font, conversion and optional preview checks.

@@ -129,6 +129,7 @@ class Inventory:
     items: list[dict] = field(default_factory=list)
     planned: list[dict] = field(default_factory=list)
     labels: dict[str, dict] = field(default_factory=dict)
+    imports: list[dict] = field(default_factory=list)
 
     @classmethod
     def take(cls, document: dict) -> Inventory:
@@ -138,7 +139,7 @@ class Inventory:
         data = json.loads(record["c"]["index"]["c"])
         if data.get("schema") != 1:
             raise ValueError("Unexpected document inventory version.")
-        result = cls(data["figures"], labels=data.get("labels") or {})
+        result = cls(data["figures"], labels=data.get("labels") or {}, imports=data["imports"])
         if "sources" in data:
             result.items = _observations(record["c"]["before"]["c"], data["sources"])
             figures = {(f["path"], f["id"]) for f in result.figures}
@@ -155,10 +156,13 @@ class Inventory:
     def image_ids(self, source: Path) -> str:
         return ", ".join("#" + fig["id"] for fig in self.figures if fig["path"] == str(source) and fig["id"])
 
-    def check_arrangement(self, document: dict) -> None:
-        """Require every original occurrence even when a deletion leaves no dangling link."""
+    def observe_plan(self, document: dict) -> None:
         blocks = document["blocks"]
         self.planned = _observations(blocks, [0] * len(blocks))
+
+    def check_arrangement(self, document: dict) -> None:
+        """Require every original occurrence even when a deletion leaves no dangling link."""
+        self.observe_plan(document)
 
         def tokens(items):
             for item in items:

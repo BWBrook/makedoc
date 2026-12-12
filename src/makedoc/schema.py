@@ -60,6 +60,7 @@ ALLOWED_PROFILE_KEYS = {
     "review_markup",
     "fonts",
     "limits",
+    "imports",
 }
 ALLOWED_LIMIT_KEYS = {"max_pdf_pages"}
 ALLOWED_FIGURE_KEYS = {"placement", "caption_position", "placeholder_id"}

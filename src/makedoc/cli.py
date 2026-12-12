@@ -173,7 +173,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 def cmd_check(args: argparse.Namespace) -> int:
     path = Path(args.config).absolute()
     config_file = InputFile.capture(path) if args.resolved else None
-    _, profiles = _selected_profiles(args, path)
+    config, profiles = _selected_profiles(args, path)
     if not profiles:
         return 1
     check_destinations([path, *(p for profile in profiles for p in profile_inputs(profile)),
@@ -181,7 +181,7 @@ def cmd_check(args: argparse.Namespace) -> int:
                        destinations(profiles, FORMATS))
     report = args.report
     if config_file:
-        check_resolved(profiles, config_file, report)
+        check_resolved(profiles, config_file, config, report)
         if not args.json:
             for item in report.findings:
                 print(f"[{item.profile}] {item.code}  {item}", file=sys.stderr)
@@ -315,13 +315,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if args.profile or args.all:
         path = Path(args.config).absolute()
         config_file = InputFile.capture(path)
-        _, profiles = _selected_profiles(args, path)
+        config, profiles = _selected_profiles(args, path)
         if not profiles:
             return 1
         if not missing:
             report = Report("check")
             report.select([p.name for p in profiles])
-            check_resolved(profiles, config_file, report)
+            check_resolved(profiles, config_file, config, report)
             for item in report.findings:
                 print(f"[{item.profile}] {item.code}  {item}", file=sys.stderr)
             if report.findings:
