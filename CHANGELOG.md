@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Extend batch publication to a fresh directory with exclusive installation, pre- and post-copy checks and rollback of earlier files.
+
 - Check painted PDF image uses and match comparable raster pixels. Record placed size, effective resolution and page. Summarise verification evidence per format.
 
 - Compare distinct PDF passages, signed values and native table rows with the planned text. Report uncertain matches and page breaks separately from contradictions.

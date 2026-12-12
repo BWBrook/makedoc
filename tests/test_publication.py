@@ -237,3 +237,72 @@ def test_publication_locks_directories_through_replacement(tmp_path: Path) -> No
 
     publish({destination: source}, check_lock)
     assert destination.read_text() == "new"
+
+
+@pytest.mark.parametrize("compete", ["directory", "file", "link"])
+def test_competing_proof_creator_never_loses_its_destination(tmp_path, compete):
+    from makedoc.outputs import staging_directory
+
+    previous = previous_files(tmp_path)
+    target = tmp_path / "proof"
+    staged = tmp_path / "new"
+    staged.write_bytes(b"revision")
+    with staging_directory(target, lambda p: None) as proof:
+        (proof.source / "new").write_bytes(b"checked")
+        def race():
+            if compete == "directory":
+                target.mkdir()
+            elif compete == "file":
+                target.write_bytes(b"another process")
+            else:
+                target.symlink_to(staged)
+        with pytest.raises(OSError):
+            publish(dict.fromkeys(previous, staged), race, directory=proof)
+    assert {p: p.read_bytes() for p in previous} == previous
+    if compete == "directory":
+        assert not list(target.iterdir())
+    elif compete == "file":
+        assert target.read_bytes() == b"another process"
+    else:
+        assert target.is_symlink() and target.read_bytes() == b"revision"
+    assert not list(tmp_path.rglob(".makedoc-*"))
+
+
+@pytest.mark.parametrize("result", ["ok", "before", "after"])
+def test_verify_private_directory_under_batch_rollback(tmp_path, result):
+    from makedoc.outputs import staging_directory
+
+    previous = previous_files(tmp_path)
+    staged = tmp_path / "new"
+    staged.write_bytes(b"revision")
+    target = tmp_path / "proof"
+    calls = []
+    def verify(path):
+        assert (path / "file").read_bytes() == b"reviewed"
+        calls.append("after" if path == target else "before")
+        if calls[-1] == result:
+            raise OSError("incomplete copy")
+    with staging_directory(target, verify) as proof:
+        (proof.source / "file").write_bytes(b"reviewed")
+        if result == "ok":
+            publish(dict.fromkeys(previous, staged), lambda: None, directory=proof)
+        else:
+            with pytest.raises(OSError, match="incomplete copy"):
+                publish(dict.fromkeys(previous, staged), lambda: None, directory=proof)
+    assert calls == (["before"] if result == "before" else ["before", "after"])
+    assert target.exists() == (result == "ok")
+    for p, data in previous.items():
+        assert p.read_bytes() == (b"revision" if result == "ok" else data)
+    assert not list(tmp_path.rglob(".makedoc-*"))
+
+
+def test_fresh_directory_separates_proof_work_and_delivery(tmp_path):
+    from makedoc.outputs import fresh_directory
+
+    path = tmp_path / "proof"
+    for other in (path, path / "work", tmp_path):
+        with pytest.raises(ValueError, match="overlaps"):
+            fresh_directory(path, [other])
+    path.symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError, match="occupied"):
+        fresh_directory(path)
