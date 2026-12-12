@@ -296,6 +296,8 @@ makedoc pack review --from proofs/r2 --out handoff/r2
 
 This works offline, even if the project has moved or you have built a newer revision. It reads only the selected proof. Compare the printed date, source revision and file fingerprint with the proof. The new folder contains only the selected files with their delivery names. Add `--json` for individual SHA-256 hashes. Changes to a reviewed file, an extra file, a missing member, a different packet or an occupied destination stop the handover. Use a new, separate directory.
 
+The proof includes an export command that works from its own directory, even after moving it. Close the files first. If an office lock file or Finder metadata remains, move the extra file outside the proof and retry. The original files must be intact.
+
 Packing does not record approval or submit anything. Only send the contents of the handover folder after the responsible author has reviewed them.
 
 ### Supply original artwork

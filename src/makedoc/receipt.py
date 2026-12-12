@@ -180,7 +180,12 @@ def _validate_records(root: Path, receipt: dict, found: set[str]) -> None:
                     or type(item.get("size_bytes")) is not int or item["size_bytes"] != path.stat().st_size
                     or item["sha256"] != sha256_file(path)):
                 raise Problem("PROOF_CHANGED", f"The reviewed bytes have changed in {relative}. Use an intact proof.")
-    if found != expected or not {"index.html", "details.json"} <= expected:
+    extra = found - expected
+    if extra and all(Path(p).name == ".DS_Store" or Path(p).name.startswith(("~$", ".~lock.")) for p in extra):
+        raise Problem("PROOF_TEMPORARY", "The proof contains extra Finder or office files. "
+                      "Close the documents and move any remaining extra files outside the proof. "
+                      "Keep the reviewed files unchanged.")
+    if extra or not {"index.html", "details.json"} <= expected:
         raise Problem("PROOF_FILES", "The proof has missing or undeclared files. Use the original directory.")
 
 

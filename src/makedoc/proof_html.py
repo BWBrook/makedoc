@@ -90,7 +90,12 @@ def _delivery(receipt: dict) -> str:
     return (f'<section id="delivery"><span class="eyebrow">{audience}</span>'
             f'<h2>Files for {e(receipt["packet"])}</h2>'
             '<p>Only the files listed here belong in this packet. Open each one and check it before export.</p>'
-            '<div class="panel">' + "".join(rows) + "</div></section>")
+            '<div class="panel">' + "".join(rows) + "</div>"
+            '<details><summary>How to export these copies</summary>'
+            '<p>Close any documents you opened. From the folder containing this page, run</p>'
+            f'<code>makedoc pack {e(receipt["packet"])} --from . --out ../{e(receipt["packet"])}-files</code>'
+            '<p>Choose a new output folder for each export. Check the printed fingerprint against the top of this page. '
+            'The export leaves this private proof behind and never submits anything.</p></details></section>')
 
 
 def _pages(docs: dict) -> str:

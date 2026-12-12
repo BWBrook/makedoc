@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import shlex
 import shutil
 import subprocess
 
@@ -165,6 +166,37 @@ def test_packet_fails_as_a_whole_with_no_leaks(tmp_path, capsys, problem):
 
 def export(reviewed, target, *options):
     return main(["pack", "review", "--from", str(reviewed), "--out", str(target), *options])
+
+
+@needs_pdf
+def test_export_command_in_the_proof_works_after_moving_it(tmp_path, monkeypatch, reviewed):
+    local = tmp_path / "new space" / "draft"
+    shutil.copytree(reviewed, local)
+    monkeypatch.chdir(local)
+    page = (local / "index.html").read_text()
+    command = page.split("How to export these copies")[1].split("<code>")[1].split("</code>")[0]
+    assert main(shlex.split(command)[1:]) == 0
+    assert {p.name for p in (local.parent / "review-files").iterdir()} == {"manuscript.docx", "supplement.pdf"}
+
+
+@needs_pdf
+@pytest.mark.parametrize("extra", [".DS_Store", "files/~$private.docx", "files/.~lock.private.docx#"])
+def test_temporary_files_block_export_with_a_private_remedy(tmp_path, capsys, reviewed, extra):
+    local = tmp_path / "local"
+    shutil.copytree(reviewed, local)
+    occupied = local / extra
+    occupied.write_text("keep")
+    target = tmp_path / "handoff"
+    capsys.readouterr()
+    assert export(local, target, "--json") == 1
+    result = json.loads(capsys.readouterr().out)
+    assert not target.exists() and occupied.read_text() == "keep"
+    assert result["findings"][0]["code"] == "PROOF_TEMPORARY"
+    assert "Close the documents" in result["findings"][0]["message"]
+    assert main(["verify", "-c", str(copy_study(tmp_path)), "--packet", "review", "--proof",
+                 str(tmp_path / "r3"), "--against", str(local), "--json"]) == 1
+    output = capsys.readouterr().out
+    assert "Close the documents" in output and "private.docx" not in output and str(tmp_path) not in output
 
 
 @needs_pdf

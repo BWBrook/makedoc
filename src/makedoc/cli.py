@@ -213,12 +213,18 @@ def cmd_build(args: argparse.Namespace) -> int:
             extra = " and common identity clues" if args.anonymous else ""
             print(f"[{profile.name}] verified sources, PDF, DOCX, links, SHA-256{extra}")
     if proof and not args.json:
-        print(f"Private proof  {proof.target / 'index.html'}")
+        print(f"Private proof  {Path(args.proof) / 'index.html'}")
         print(f"File fingerprint  {args.report.proof['fingerprint']}")
         if proof.packet:
             print(f"Packet {proof.packet.name}  " + ", ".join(args.report.proof["delivery"]))
             print("Read these copies before sharing. Inspect identity clues yourself." if proof.packet.anonymous
                   else "Read these copies before sharing.")
+            destination = Path("handoff") / proof.target.name
+            if proof.target in (destination.absolute(), destination.parent.absolute()):
+                destination = Path(f"{proof.packet.name}-files")
+            print("After reading, export to a new folder with")
+            print(shlex.join(["makedoc", "pack", proof.packet.name, "--from", args.proof,
+                              "--out", str(destination)]))
         if proof.previous:
             print(f"Comparison  {args.report.proof['changes']} differences against "
                   f"{proof.previous.receipt['fingerprint'][:12]}")

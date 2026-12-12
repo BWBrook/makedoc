@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show a runnable export command in each packet proof and after verification. Explain unexpected office lock files and Finder metadata without printing their names.
+
 - Start new projects with an authored and a blind profile, working reviewer and editor packets, and private output folders in a new `.gitignore`. Refuse to initialise through linked destinations.
 
 - Block packets missing the target of a cross-document reference. Link each referenced file from the private proof.

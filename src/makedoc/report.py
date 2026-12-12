@@ -141,7 +141,8 @@ class Report:
                 record["source"] = None
                 record["profile"] = name(item.profile)
                 if item.code not in ("PDF_PAGE_LIMIT", "ANONYMOUS_METADATA", "ANONYMOUS_CONTENT",
-                                     "REVIEW_VISIBLE", "PREVIEW_TOOL", "PACKET_CONFIG", "PACKET_SELECTION"):
+                                     "REVIEW_VISIBLE", "PREVIEW_TOOL", "PACKET_CONFIG", "PACKET_SELECTION",
+                                     "PROOF_TEMPORARY"):
                     record["message"] = {
                         "PACKET_REFERENCE": "Add the document containing the referenced object to the packet files.",
                         "DIRECTORY_OCCUPIED": "Choose a fresh destination for the proof.",
@@ -149,6 +150,11 @@ class Report:
                         "ARTWORK_MISSING": "Check the original and delivery files for each selected figure.",
                         "IMAGE_MISSING": "Check the figure source paths privately with check --resolved.",
                         "PATH_COLLISION": "Keep inputs, build outputs and proof directories separate.",
+                        "PROOF_PATH": "Use the original proof directory without links or missing files.",
+                        "PROOF_INVALID": "Select the original proof directory containing its complete receipt.",
+                        "PROOF_SCHEMA": "Select a passed proof with a compatible schema.",
+                        "PROOF_FILES": "Keep only the original set of files in the comparison proof.",
+                        "PROOF_CHANGED": "The comparison proof changed. Use the intact reviewed snapshot.",
                     }.get(item.code, "Check the indicated item in the private build.")
                     record["remedy"] = ""
             findings.append(record)

@@ -1,6 +1,7 @@
 """Exercise the commands a first-time user sees after init."""
 
 import json
+import shlex
 from zipfile import ZipFile
 
 import pytest
@@ -52,14 +53,14 @@ def test_start_from_a_clean_directory_and_export_only_the_review_copy(tmp_path, 
         assert f"/{folder}/" in (tmp_path / ".gitignore").read_text()
     assert main(["check", "--all", "--resolved"]) == 0
     assert main(["build", "--strict"]) == 0
-    assert main(["verify", "--packet", "review", "--proof", "proofs/r1"]) == 0
-    expected = load_snapshot(tmp_path / "proofs/r1")
+    assert main(["verify", "--packet", "review", "--proof", "proofs/revision one"]) == 0
+    expected = load_snapshot(tmp_path / "proofs/revision one")
     claim = [item for item in expected.details["profiles"]["blind"]["items"] if item["kind"] == "claim"]
     assert [item["text"] for item in claim] == ["42", "42"]
-    capsys.readouterr()
-    assert main(["pack", "review", "--from", "proofs/r1", "--out", "handoff/r1", "--json"]) == 0
+    command, = [line for line in capsys.readouterr().out.splitlines() if line.startswith("makedoc pack")]
+    assert main([*shlex.split(command)[1:], "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["proof"]["fingerprint"] == expected.receipt["fingerprint"]
-    assert [f.name for f in (tmp_path / "handoff/r1").iterdir()] == ["manuscript.docx"]
-    with ZipFile(tmp_path / "handoff/r1/manuscript.docx") as file:
+    assert [f.name for f in (tmp_path / "handoff/revision one").iterdir()] == ["manuscript.docx"]
+    with ZipFile(tmp_path / "handoff/revision one/manuscript.docx") as file:
         assert b"First A. Author" not in file.read("word/document.xml")
         assert b"First A. Author" not in file.read("docProps/core.xml")
