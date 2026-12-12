@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="442" viewBox="0 0 900 442">
+<rect width="900" height="442" fill="#f3f7f6"/>
+<g font-family="sans-serif" fill="#153339">
+<text x="38" y="62" font-size="36" font-weight="bold">Winter rainfall</text>
+<text x="40" y="104" fill="#365253" font-size="24">Average across 42 gauges</text>
+<path d="M161 155v190" stroke="#b1c4c1" stroke-width="2"/>
+<text x="161" y="388" text-anchor="middle" font-size="20">0</text>
+<path d="M280 155v190" stroke="#b1c4c1" stroke-width="2"/>
+<text x="280" y="388" text-anchor="middle" font-size="20">20</text>
+<path d="M399 155v190" stroke="#b1c4c1" stroke-width="2"/>
+<text x="399" y="388" text-anchor="middle" font-size="20">40</text>
+<path d="M518 155v190" stroke="#b1c4c1" stroke-width="2"/>
+<text x="518" y="388" text-anchor="middle" font-size="20">60</text>
+<path d="M637 155v190" stroke="#b1c4c1" stroke-width="2"/>
+<text x="637" y="388" text-anchor="middle" font-size="20">80</text>
+<path d="M756 155v190" stroke="#b1c4c1" stroke-width="2"/>
+<text x="756" y="388" text-anchor="middle" font-size="20">100</text>
+<text x="38" y="213" font-size="25">North</text>
+<rect x="161" y="173" width="487.9" height="60" fill="#007362"/>
+<text x="665.9" y="213" font-size="24" font-weight="bold">82 mm</text>
+<text x="38" y="309" font-size="25">South</text>
+<rect x="161" y="269" width="315.4" height="60" fill="#40598a"/>
+<text x="493.4" y="309" font-size="24" font-weight="bold">53 mm</text>
+</g>
+</svg>

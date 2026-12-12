@@ -160,6 +160,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             print(f"warning [{profile.name}]: {warning}", file=sys.stderr)
         for output in result.outputs:
             print(f"[{profile.name}] wrote {output}")
+        _print_budget(profile.name, result.measurements)
         if limit := profile.limits.max_pdf_pages:
             count = result.measurements["pdf_pages"]
             status = str(count) if count is not None else "not measured (DOCX only)"
@@ -168,6 +169,12 @@ def cmd_build(args: argparse.Namespace) -> int:
             extra = " and anonymous metadata" if args.anonymous else ""
             print(f"[{profile.name}] verified sources, PDF, DOCX, links, SHA-256{extra}")
     return 0
+
+
+def _print_budget(name: str, measurements: dict) -> None:
+    if "abstract_words" in measurements:
+        print(f"[{name}] Abstract: {measurements['abstract_words']} words by makedoc's count "
+              "(excludes headings, notes, code, maths, captions, tables and citations).")
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -186,6 +193,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             for item in report.findings:
                 print(f"[{item.profile}] {item.code}  {item}", file=sys.stderr)
             for name, values in report.measurements.items():
+                _print_budget(name, values)
                 print(f"[{name}] Figures: {values['figures']}, local images: {values['local_images']}, "
                       f"citation keys: {values['citation_keys']}. PDF pages not measured.")
         return int(any(f.severity == "error" for f in report.findings))

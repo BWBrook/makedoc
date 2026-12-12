@@ -68,3 +68,61 @@ def test_last_profile_cannot_publish_an_oversize_brief(tmp_path: Path, capsys):
     assert snapshot() == before
     assert main(["verify", "-p", "brief", "-c", str(config)]) == 1
     assert snapshot() == before
+
+
+
+@needs_pandoc
+@pytest.mark.parametrize("words", [249, 250, 251])
+def test_abstract_budget_precedes_both_writers(tmp_path, words, capsys):
+    manuscript(tmp_path, "# Survey\n\n## Summary {#abstract}\n\n" + " ".join(["rain"] * words)
+               + "\n\n## Data {#availability}\n\nThe survey file is included.",
+               limits={"max_abstract_words": 250, "required_sections": ["abstract", "availability"]})
+    for command in (["check", "--resolved"], ["build", "--docx"]):
+        assert main([*command, "-c", str(tmp_path / "build.yaml"), "--json"]) == int(words > 250)
+        result = json.loads(capsys.readouterr().out)
+        assert result["measurements"]["p"]["abstract_words"] == words
+        if words > 250:
+            assert result["findings"][0]["code"] == "ABSTRACT_WORD_LIMIT"
+            assert not (tmp_path / "out").exists()
+
+
+@needs_pandoc
+def test_word_convention_and_nested_sections(tmp_path, capsys):
+    manuscript(tmp_path, """# Rainfall
+
+## Summary {#abstract}
+
+The site's [year-round survey](https://example.org) found 12.75 mm.^[Omit this note.]
+`code example` $x = 42$ [@alpha2020SyntheticWorkflow]
+
+### Details
+
+- First point
+- Second point
+
+## Methods
+
+Stop before these words.
+""", limits={"max_abstract_words": 11})
+    assert main(["check", "--resolved", "-c", str(tmp_path / "build.yaml")]) == 0
+    assert "Abstract: 11 words" in capsys.readouterr().out
+
+
+@needs_pandoc
+@pytest.mark.parametrize("source,code", [
+    ("## Other\n\nBody", "SECTION_COUNT"),
+    ("## Availability\n\n## Methods\n\nBody", "SECTION_EMPTY"),
+    ("## A {#availability}\n\nOne\n\n## B {#availability}\n\nTwo", "SECTION_COUNT"),
+])
+def test_required_section_has_one_substantive_occurrence(tmp_path, source, code, capsys):
+    manuscript(tmp_path, "# Title\n\n" + source, limits={"required_sections": ["availability"]})
+    assert main(["check", "--resolved", "-c", str(tmp_path / "build.yaml"), "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert code in {f["code"] for f in data["findings"]}
+
+
+@pytest.mark.parametrize("invalid", [{"max_abstract_words": False}, {"required_sections": ["#id"]},
+                                     {"required_sections": "one"}, {"required_sections": ["one", "one"]}])
+def test_invalid_section_constraints(tmp_path, invalid):
+    with pytest.raises(ValueError, match="limits"):
+        manuscript(tmp_path, "Paper.", limits=invalid)

@@ -74,16 +74,28 @@ class ReviewMarkup:
 @dataclass(frozen=True)
 class Limits:
     max_pdf_pages: int | None = None
+    max_abstract_words: int | None = None
+    required_sections: tuple[str, ...] = ()
+
+    @property
+    def inspect_source(self) -> bool:
+        return bool(self.max_abstract_words or self.required_sections)
 
 
 def _resolve_limits(raw: dict[str, Any]) -> Limits:
     limits = raw.get("limits", {})
     if not isinstance(limits, dict):
         raise ValueError("limits must be a mapping.")
-    pages = limits.get("max_pdf_pages")
-    if "max_pdf_pages" in limits and (type(pages) is not int or pages < 1):
-        raise ValueError("limits.max_pdf_pages must be a positive integer.")
-    return Limits(max_pdf_pages=pages)
+    for name in ("max_pdf_pages", "max_abstract_words"):
+        if name in limits and (type(limits[name]) is not int or limits[name] < 1):
+            raise ValueError(f"limits.{name} must be a positive integer.")
+    sections = limits.get("required_sections", [])
+    if (not isinstance(sections, list)
+            or not all(isinstance(s, str) and re.fullmatch(r"[^\s#]+", s) for s in sections)
+            or len(set(sections)) != len(sections)):
+        raise ValueError("limits.required_sections must be a list of unique heading IDs without #.")
+    return Limits(max_pdf_pages=limits.get("max_pdf_pages"), max_abstract_words=limits.get("max_abstract_words"),
+                  required_sections=tuple(sections))
 
 
 @dataclass(frozen=True)
@@ -137,7 +149,7 @@ class Profile:
             "figures": self.figures.to_dict(),
             "review_markup": self.review_markup.to_dict(),
             "fonts": dict(self.fonts),
-            "limits": {k: v for k, v in asdict(self.limits).items() if v is not None},
+            "limits": {k: v for k, v in asdict(self.limits).items() if v is not None and v != ()},
             "imports": dict(self.imports),
         }
 

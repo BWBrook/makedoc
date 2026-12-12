@@ -181,9 +181,13 @@ Each successful build writes `<output_stem>_build_manifest.json` beside the outp
 
 Pin makedoc by release tag, as in the `uvx` command above, or by commit hash for an immutable pin. TeX and Pandoc remain system dependencies; the manifest records which versions ran.
 
-## Page budgets
+## Page and section budgets
 
 Add `limits: {max_pdf_pages: 2}` to a brief profile to enforce a positive, whole-page limit. Every build that writes this PDF checks the count and paper size before installing any selected output. Use `--workdir DIR` to see the first excess page in `out.pdf`. A DOCX-only build reports that the PDF was not measured. `verify` always checks the declared paper size, allowing rotation and rounding within one point.
+
+To require an abstract and data statement add `limits: {max_abstract_words: 250, required_sections: [abstract, availability]}`. Use IDs such as `## Summary {#abstract}`. Each required ID must occur once and have prose before the next heading of equal or higher rank. An abstract budget also requires that section. `check --resolved`, `build` and `verify` enforce configured source limits.
+
+The makedoc count includes paragraphs and list text, including written link text and subsections. Apostrophes and hyphens inside a word and decimal points inside a number do not split it. Headings, notes, code, maths, captions, tables, generated labels, citations and the generated bibliography are excluded. The journal portal can count differently.
 
 ## Command reports
 
@@ -210,7 +214,7 @@ uv run makedoc build -c testbed/settings/build.yaml --all     # build the fixtur
 uv run makedoc verify -c testbed/settings/build.yaml --all    # strict build and output checks
 ```
 
-`testbed/` is a synthetic manuscript used as the regression fixture. [AGENTS.md](AGENTS.md) describes how the repository is organised and what to run after a change. [docs/makedoc_primer_for_agents.md](docs/makedoc_primer_for_agents.md) is the guide for an agent setting up or maintaining a manuscript repository that builds with makedoc.
+`testbed/` contains the original regression fixture and a [synthetic rainfall study](testbed/study/README.md) with an authored article, a blind variant, a linked supplement and a two-page brief. [AGENTS.md](AGENTS.md) describes how the repository is organised and what to run after a change. [docs/makedoc_primer_for_agents.md](docs/makedoc_primer_for_agents.md) is the guide for an agent setting up or maintaining a manuscript repository that builds with makedoc.
 
 ## Licence
 

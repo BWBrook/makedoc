@@ -281,6 +281,8 @@ Tokens cannot nest or span lines. This produces visible traces only. It does not
 
 Set `limits: {max_pdf_pages: 2}` on the brief. `build --pdf` and `verify` check the real pages before replacing any files. Inspect an oversized draft with `--workdir DIR`. A DOCX-only build leaves this limit unmeasured.
 
+Use `limits: {max_abstract_words: 250, required_sections: [abstract, availability]}` for source constraints. Give each section a unique heading ID. `check --resolved` measures abstract prose and lists, excluding headings, notes, maths, code, tables, captions and citations. Inspect declarations for substance yourself.
+
 ### Machine-readable checks
 
 Use `--json` on check, build or verify for a versioned result. Read `findings` for source locations and remedies. Check exit status, `not_run` and `installed` before using outputs. A staged profile can belong to a failed batch. Keep the report private.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a separate four-profile synthetic study to exercise a shared article, blind copy, supplement and two-page brief.
+- Add `max_abstract_words` and `required_sections` under `limits`. Count prose and lists in the identified section before layout and report measurements during resolved checks and verification.
+
 - Support linked equations with an independent counter, right-aligned PDF tags and editable Word maths. Reject ambiguous displays and manual tags inside numbered wrappers.
 
 - Support explicitly numbered native tables with linked references and a shared caption in both formats. Reject nested, ambiguous or incomplete numbered wrappers.

@@ -62,7 +62,7 @@ ALLOWED_PROFILE_KEYS = {
     "limits",
     "imports",
 }
-ALLOWED_LIMIT_KEYS = {"max_pdf_pages"}
+ALLOWED_LIMIT_KEYS = {"max_pdf_pages", "max_abstract_words", "required_sections"}
 ALLOWED_FIGURE_KEYS = {"placement", "caption_position", "placeholder_id"}
 ALLOWED_MARGIN_KEYS = {"unit", "paper_size", "top", "right", "bottom", "left"}
 ALLOWED_REVIEW_MARKUP_KEYS = {"enabled"}

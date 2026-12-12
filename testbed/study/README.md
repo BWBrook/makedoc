@@ -1,0 +1,12 @@
+# Synthetic rainfall study
+
+This regression study is invented. Its only purpose is to test a complete revision with linked objects and different audiences. From the repository root run
+
+```sh
+uv run makedoc check --all --resolved -c testbed/settings/study.yaml
+uv run makedoc verify --all -c testbed/settings/study.yaml
+```
+
+The authored article and blind article share `article.md`. Expect 42 gauges, a 29 mm difference, Table 1, Eq. 1, Fig. 1 and a plain-text Fig. S1 reference. The single supplement figure is Fig. S1. The two-page brief has a graphical abstract without a figure number. The two Markdown sources using `rain.png` have different descriptions. No claim identifier should print.
+
+The small PNGs were generated from the included SVGs using `rsvg-convert -w 1980 rain.svg -o rain.png` and the same command for `coverage.svg`. They are committed so a build needs no drawing tool. Replacing the PNG under the same name is a deliberate test of revision comparisons.

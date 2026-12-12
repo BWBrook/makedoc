@@ -1,0 +1,30 @@
+# A separate revision and handover pilot. The study and all data are synthetic.
+default_profile: main
+common: &base
+  bibliography: ../references/fixture_refs.yaml
+  line_numbering: none
+  references_new_page: false
+  figures: {placement: in_place}
+  output_dir: ../build/study
+
+profiles:
+  main: &article
+    <<: *base
+    manuscript_sources: [../study/article.md]
+    author_metadata: ../manuscript/authors.yaml
+    imports: {supplement: si}
+    limits: {max_abstract_words: 100, required_sections: [abstract, availability]}
+    output_stem: rainfall
+  blind:
+    <<: *article
+    author_metadata: ""
+    output_stem: anonymous
+  si:
+    <<: *base
+    manuscript_sources: [../study/supplement.md]
+    output_stem: supplement
+  brief:
+    <<: *base
+    manuscript_sources: [../study/brief.md]
+    limits: {max_pdf_pages: 2}
+    output_stem: brief

@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
+from .budgets import section_checks
 from .csl import independent_parent
 from .docx import normalize_docx
 from .inventory import Inventory
@@ -406,24 +407,28 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
                 report.add(problem.finding(profile.name))
             raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
     preflight = report.operation == "check"
-    document, inventory, warnings = _parse(profile, work, inspect=verify, preflight=preflight)
+    document, inventory, warnings = _parse(profile, work, inspect=verify or profile.limits.inspect_source,
+                                            preflight=preflight)
     images, citations = document_resources(document)
     warnings.extend(style_warnings)
-    if verify:
+    errors = []
+    if verify or profile.limits.inspect_source:
         inventory.check_arrangement(document)
+        errors = section_checks(profile, inventory, report.measurements.setdefault(profile.name, {}))
+    if verify:
         if anonymous:
             check_source_metadata(document["meta"])
-        errors, _ = check_sources(profile, keys, citations)
-        for problem in errors:
-            report.add(problem)
-        if errors and not preflight:
-            raise BuildError("\n".join(map(str, errors)))
+        errors.extend(check_sources(profile, keys, citations)[0])
+    for problem in errors:
+        report.add(problem)
+    if errors and not preflight:
+        raise BuildError("\n".join(map(str, errors)))
     if preflight:
-        report.measurements[profile.name] = {
+        report.measurements[profile.name].update({
             "figures": len(inventory.figures), "citation_keys": len(citations),
             "local_images": len(images), "pdf_pages": None,
             "pdf_images": sum(p.suffix.lower() == ".pdf" for p in images),
-        }
+        })
         for warning in warnings:
             report.add(_structure_finding(warning, profile))
     for path in images:
