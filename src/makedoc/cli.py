@@ -161,6 +161,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         for output in result.outputs:
             print(f"[{profile.name}] wrote {output}")
         _print_budget(profile.name, result.measurements)
+        for review in result.measurements.get("table_reviews", []):
+            print(f"[{profile.name}] {review}")
         if limit := profile.limits.max_pdf_pages:
             count = result.measurements["pdf_pages"]
             status = str(count) if count is not None else "not measured (DOCX only)"
@@ -194,6 +196,8 @@ def cmd_check(args: argparse.Namespace) -> int:
                 print(f"[{item.profile}] {item.code}  {item}", file=sys.stderr)
             for name, values in report.measurements.items():
                 _print_budget(name, values)
+                if "figures" not in values:
+                    continue
                 print(f"[{name}] Figures: {values['figures']}, local images: {values['local_images']}, "
                       f"citation keys: {values['citation_keys']}. PDF pages not measured.")
         return int(any(f.severity == "error" for f in report.findings))

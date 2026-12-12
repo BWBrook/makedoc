@@ -21,7 +21,7 @@ from .artwork import check_artwork
 from .budgets import section_checks
 from .csl import independent_parent
 from .docx import normalize_docx
-from .inventory import Inventory
+from .inventory import Inventory, large_table_cells
 from .layout import render_layout
 from .lint import check_sources, lint_tables
 from .manifest import InputFile, build_provenance, manifest_path, profile_inputs, write_manifest
@@ -263,6 +263,11 @@ def _build_pdf(profile: Profile, images: list[Path], work: Path) -> tuple[Path, 
             args += ["-V", f"{variable}={profile.fonts[key]}"]
 
     warnings = _render_pdf(args, latex_dir, pagewise=profile.line_numbering == "page")
+    if any(r"Overfull \vbox" in warning for warning in warnings):
+        candidates = large_table_cells(json.loads((work / "resolved.json").read_bytes()))
+        if candidates:
+            warnings.append("Check for clipping at " + " and ".join(candidates[:3]) +
+                            ". Count header rows too. Split a tall row across several rows in the source.")
 
     missing = sorted({m.group(1) + " " + m.group(2) for w in warnings if (m := MISSING_CHARACTER_RE.search(w))})
     if missing:
@@ -326,6 +331,7 @@ class _Job:
     images: list[Path]
     rasters: dict[Path, Path]
     inventory: Inventory
+    table_reviews: list[str] = field(default_factory=list)
     tex_files: set[Path] = field(default_factory=set)
 
 
@@ -561,7 +567,7 @@ def _render(job: _Job, formats: tuple[str, ...], batch: _BuildInputs) -> dict[Pa
                 _record_tex_inputs(job, batch)
             else:
                 staged, messages = _build_docx(job.profile, job.rasters, job.work)
-                normalize_docx(staged, job.profile, title=job.inventory.title)
+                normalize_docx(staged, job.profile, title=job.inventory.title, table_reviews=job.table_reviews)
             outputs[Path(getattr(job.profile, f"{fmt}_out"))] = staged
             job.warnings.extend(f"{fmt}: {message}" for message in messages)
         job.warnings.extend(warnings)
@@ -656,6 +662,8 @@ def build_profiles(
                     manifest = job.work / "manifest.json"
                     checks = None
                     measurements = report.measurements.setdefault(profile.name, {})
+                    if job.table_reviews:
+                        measurements["table_reviews"] = job.table_reviews
                     if verify or (profile.limits.max_pdf_pages and "pdf" in formats):
                         checks = verify_outputs(staged, anonymous, profile, pages_only=not verify)
                         measurements["pdf_pages"] = checks["pdf"]["pages"]

@@ -430,8 +430,41 @@ def _number_equations(root: ET.Element, width: int) -> None:
         body.remove(label)
 
 
+def _table_rows(table: ET.Element, number: int, width: int, height: int, spacing: str,
+                reviews: list[str] | None) -> None:
+    """Let unusually tall rows continue. Never treat an estimate as a measured page break."""
+    grid = [int(col.get(f"{{{W_NS}}}w", "0")) for col in table.findall("w:tblGrid/w:gridCol", NS)]
+    for n, row in enumerate(table.findall("w:tr", NS), 1):
+        props = row.find("w:trPr", NS)
+        if props is None:
+            props = ET.Element(f"{{{W_NS}}}trPr")
+            row.insert(0, props)
+        header = props.find("w:tblHeader", NS)
+        repeat = header is not None and header.get(f"{{{W_NS}}}val", "1") not in {"0", "false", "off"}
+        cells = row.findall("w:tc", NS)
+        fractions = ([w / sum(grid) for w in grid] if len(grid) == len(cells) and grid and min(grid) > 0
+                     else [1 / max(1, len(cells))] * len(cells))
+        lines = 0
+        for fraction, cell in zip(fractions, cells, strict=True):
+            paragraphs = cell.findall("w:p", NS)
+            if repeat:
+                for p in paragraphs:
+                    _set_child(_paragraph_properties(p), "keepNext", val="1")
+            # Five points per character, thirteen points per line, plus explicit breaks.
+            usable = max(100, width * fraction - 200)
+            estimate = sum(max(1, ceil(len("".join(p.itertext())) * 100 / usable))
+                           + len(p.findall(".//w:br", NS)) for p in paragraphs)
+            lines = max(lines, estimate)
+        tall = lines * 260 * int(LINE_SPACING_VALUES[spacing]) / 240 > height
+        _set_child(props, "cantSplit", val="0" if tall else "1")
+        if tall and reviews is not None:
+            reviews.append(f"Check DOCX table {number}, row {n} (including headings). "
+                           "It may span pages. Check the repeated heading and the last cell.")
+
+
 def normalize_document_layout(document_xml: bytes, *, paper_size: str,
-                              margins: dict[str, float], margin_unit: str, line_spacing: str = "single") -> bytes:
+                              margins: dict[str, float], margin_unit: str, line_spacing: str = "single",
+                              table_reviews: list[str] | None = None) -> bytes:
     root = ET.fromstring(document_xml)
     width, height = PAPER_TWIPS[paper_size]
     factor = 1440 / 2.54 if margin_unit == "cm" else 1440
@@ -456,13 +489,8 @@ def normalize_document_layout(document_xml: bytes, *, paper_size: str,
     _breaks_before_paragraphs(root)
     _keep_body_lead_ins(root)
     _fit_drawings(root, text_width_twips, text_height_twips, line_spacing)
-    for row in root.findall(".//w:tr", NS):
-        props = row.find("w:trPr", NS)
-        if props is None:
-            props = ET.Element(f"{{{W_NS}}}trPr")
-            row.insert(0, props)
-        _set_child(props, "cantSplit")
-    for table in root.findall(".//w:tbl", NS):
+    for number, table in enumerate(root.findall(".//w:tbl", NS), 1):
+        _table_rows(table, number, text_width_twips, text_height_twips, line_spacing, table_reviews)
         props = table.find("w:tblPr", NS)
         if props is None:
             props = ET.Element(f"{{{W_NS}}}tblPr")
@@ -633,6 +661,7 @@ def rewrite_docx(
     margins: dict[str, float] | None = None,
     author_metadata: str = "",
     title: str | None = None,
+    table_reviews: list[str] | None = None,
 ) -> None:
     if not path.exists():
         raise FileNotFoundError(f"DOCX file not found: {path}")
@@ -653,7 +682,8 @@ def rewrite_docx(
     document_key = "word/document.xml"
     if document_key in payloads:
         payloads[document_key] = normalize_document_layout(payloads[document_key],
-            paper_size=paper_size, margins=margins, margin_unit=margin_unit, line_spacing=line_spacing_mode)
+            paper_size=paper_size, margins=margins, margin_unit=margin_unit,
+            line_spacing=line_spacing_mode, table_reviews=table_reviews)
         payloads[document_key] = normalize_line_numbering(payloads[document_key], line_numbering_mode)
         normalize_page_numbers(payloads, page_numbers)
     strip_build_custom_properties(payloads)
@@ -671,7 +701,8 @@ def rewrite_docx(
             temp_path.unlink()
 
 
-def normalize_docx(path: Path, profile: Profile, *, title: str | None = None) -> None:
+def normalize_docx(path: Path, profile: Profile, *, title: str | None = None,
+                   table_reviews: list[str] | None = None) -> None:
     margins = profile.margins
     rewrite_docx(
         path,
@@ -684,4 +715,5 @@ def normalize_docx(path: Path, profile: Profile, *, title: str | None = None) ->
         margins={side: getattr(margins, side) for side in ("top", "right", "bottom", "left")},
         author_metadata=profile.author_metadata,
         title=title,
+        table_reviews=table_reviews,
     )

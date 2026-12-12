@@ -215,6 +215,10 @@ Write `![](rain.pdf){#fig-summary width=80% fig-alt="Rain averaged 82 mm in the 
 
 Set `limits: {require_figure_alt: true}` to require a description for each manuscript image. A DOCX build with the rule checks each drawing, as does `verify`. The private manifest records requested width, placed millimetres and effective dpi along both axes when measurable. A PDF source has page dimensions. Only its Word preview has a pixel count. Check the placed size, as Pandoc versions can size small images differently. None of this establishes PDF tagging or accessibility.
 
+### Tables across pages
+
+Give long tables a real heading row. It repeats on later pages. Word can split an unusually tall row, which makedoc flags for inspection using estimated text height. XeLaTeX can break between rows. Split a single oversized row in the source if it clips. A vertical overflow diagnostic points to unusually large cells when present, counting header rows. Inspect the caption, units and last row in both documents.
+
 ## Development
 
 ```bash

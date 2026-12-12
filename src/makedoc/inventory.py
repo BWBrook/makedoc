@@ -49,6 +49,27 @@ def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False) 
     return inline_text(c, prose=prose, unlabelled=unlabelled)
 
 
+def table_rows(table: list):
+    """Yield native rows, including heading, intermediate heading and footer rows."""
+    yield from table[3][1]
+    for body in table[4]:
+        yield from body[2]
+        yield from body[3]
+    yield from table[5][1]
+
+
+def large_table_cells(document: dict) -> list[str]:
+    """Offer places to inspect after a real TeX overflow. Size alone proves no loss."""
+    hints = []
+    tables = [block["c"] for block in document["blocks"] if block.get("t") == "Table"]
+    for index, table in enumerate(tables, 1):
+        for number, (_, cells) in enumerate(table_rows(table), 1):
+            for column, cell in enumerate(cells, 1):
+                if len(inline_text(cell[4])) > 800:
+                    hints.append(f"table {index}, row {number}, column {column}")
+    return hints
+
+
 def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
     items = []
     section = ""

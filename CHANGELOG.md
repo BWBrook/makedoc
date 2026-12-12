@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep Word heading rows with their table, permit unusually tall rows to continue and flag them for inspection. TeX vertical overflow now identifies large cells worth checking.
+
 - Carry `fig-alt` through to Word, including unnumbered and repeated graphics. Check embedded bytes, descriptions and placed resolution per use. Add `limits.require_figure_alt` and Pillow for image measurements.
 
 - Use the same plain title property for PDF and DOCX. An ordinary second-level heading no longer becomes a subtitle.
