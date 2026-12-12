@@ -15,6 +15,7 @@ from .schema import (
     ALLOWED_PROFILE_KEYS,
     ALLOWED_REVIEW_MARKUP_KEYS,
     ALLOWED_TOP_LEVEL_KEYS,
+    ALLOWED_TABLE_KEYS,
     FONT_KEYS,
     REMOVED_PROFILE_KEYS,
 )
@@ -70,6 +71,7 @@ def validate_schema(config: dict[str, Any], errors: list[str]) -> dict[str, Any]
 
         for key, allowed in (
             ("figures", ALLOWED_FIGURE_KEYS),
+            ("tables", ALLOWED_TABLE_KEYS),
             ("limits", ALLOWED_LIMIT_KEYS),
             ("margins", ALLOWED_MARGIN_KEYS),
             ("fonts", set(FONT_KEYS)),

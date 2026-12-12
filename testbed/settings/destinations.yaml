@@ -16,6 +16,11 @@ profiles:
     <<: *article
     output_stem: production
     figures: {placement: legends_end}
+  first:
+    <<: *article
+    output_stem: first
+    figures: {placement: legends_at_call}
+    tables: {placement: at_call}
 packets:
   review:
     anonymous: true
@@ -26,3 +31,8 @@ packets:
     files:
       - {profile: production, format: docx, as: article.docx}
     figures_from: [production]
+  first:
+    anonymous: false
+    files:
+      - {profile: first, format: docx, as: article.docx}
+    figures_from: [first]

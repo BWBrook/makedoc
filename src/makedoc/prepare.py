@@ -218,6 +218,7 @@ def structure_metadata(profile: Profile) -> dict[str, Any]:
     settings: dict[str, Any] = {
         "source_count": len(profile.manuscript_sources),
         "placement": profile.figures.placement,
+        "table_placement": profile.tables.placement,
         "caption_position": profile.figures.caption_position,
         "placeholder_id": profile.figures.placeholder_id,
         "references_new_page": profile.references_new_page,

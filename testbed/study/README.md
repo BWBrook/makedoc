@@ -23,3 +23,9 @@ Use `uv run makedoc verify -c testbed/settings/destinations.yaml --packet produc
 These TIFFs are explicit alternate exports of the supplied synthetic artwork. To reproduce each one from this directory run `magick rain.png -alpha off -strip -units PixelsPerInch -density 360 -compress LZW art/rain.tif` and similarly for `coverage.png`. No ImageMagick installation is required to build the paper.
 
 The example uses the file naming and separate artwork pattern in the [PLOS ONE figure instructions](https://journals.plos.org/plosone/s/figures), checked 12 December 2026. It tests the machinery, without claiming journal compliance. Inspect the source of each production image, fonts, resolution, dimensions, file size, colour and meaning against the instructions in force for your paper.
+
+## First mention
+
+Use `--packet first` with the same configuration and a fresh proof. This example follows the placement pattern in the [PLOS ONE submission instructions](https://journals.plos.org/plosone/s/submission-guidelines), checked 12 December 2026. It uses exactly the same `layouts.md` as the other arrangements.
+
+The Methods paragraph introduces the gauge figure before the gauge table. Expect its legend and then the table immediately below. The Results paragraph introduces the rainfall table first. Expect the table followed by the rainfall legend. Both counters restart at 1 in the new order. Check that `Fig1.tif` is now gauge coverage and `Fig2.tif` is rainfall. A plain table outside a `.numbered` wrapper stays where the author put it.

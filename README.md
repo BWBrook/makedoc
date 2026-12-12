@@ -319,6 +319,10 @@ Makedoc checks single-image TIFF, JPEG and PNG, single-page PDF, or an EPS heade
 
 Use `figures: {placement: legends_end}` when the article should contain a page of legends after the references and the artwork will be sent separately. Use a unique ID and visible caption on every top-level figure. Declare one or more packets using this profile and list it in each packet's `figures_from`. Even a plain proof keeps the originals and proposed names, but only a named packet can be exported. For a document that should also print the figures use `captions_page`.
 
+Use `figures: {placement: legends_at_call}` for a separate legend immediately after the first citing paragraph. Use `tables: {placement: at_call}` to move each explicitly numbered native table to its first call. The default `tables.placement` is `in_place`. The two choices are independent.
+
+Link each item in a top-level paragraph. When one paragraph introduces several items, their order follows the links. Automatic references, ordinary links and repeated mentions are supported. The main figure and table counters are independent. Supplementary figure IDs keep their explicit `-s1` numbers. Captions, table cells, bibliography entries and imported references never choose placement. Move a first mention out of a heading, note, quote, list or nested block. An uncited object stops the build. See the [three arrangements of one article](testbed/study/README.md).
+
 ## Development
 
 ```bash

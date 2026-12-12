@@ -198,3 +198,47 @@ def test_legends_only_requires_matching_packet_declaration(tmp_path, capsys, bad
     config.write_text(yaml.safe_dump(data))
     assert main(["check", "-c", str(config), "-p", "production"]) == 1
     assert "figures_from" in capsys.readouterr().err
+
+
+@needs_pdf
+@needs_poppler
+def test_all_arrangements_reuse_sources_and_match_first_call_in_both_formats(tmp_path):
+    config, source = arrangements(tmp_path)
+    original = source.read_bytes()
+    out = config.parents[1] / "build/destinations"
+    assert main(["verify", "-c", str(config), "--all"]) == 0
+    for name, drawings in (("review", 2), ("production", 0), ("first", 0)):
+        word, tables, art = docx_stats(out / f"{name}.docx")
+        assert (tables, art) == (2, drawings)
+    first = tmp_path / "first"
+    assert main(["verify", "--packet", "first", "-c", str(config), "--proof", str(first)]) == 0
+    assert source.read_bytes() == original
+    labels = ["appear in Fig. 1 and Table 1", "Fig. 1. Two more gauges", "Table 1. Number of gauges",
+              "Results", "appear in Table 2 and Fig. 2", "Table 2. Mean winter rainfall",
+              "Fig. 2. The northern catchment", "Interpretation", "References"]
+    for body in (squash(word), squash(pdf_text(out / "first.pdf"))):
+        assert [body.index(x) for x in labels] == sorted(body.index(x) for x in labels)
+        assert all(body.count(x) == 1 for x in labels)
+    proof = load_snapshot(first)
+    doc = proof.details["profiles"]["first"]
+    assert doc["settings"]["tables"] == {"placement": "at_call"}
+    for fmt in ("pdf", "docx"):
+        checked = [item for item in doc["observations"] if item["format"] == fmt and item["kind"] == "link"]
+        assert [item["id"] for item in checked] == ["fig-gauges", "tbl-gauges", "tbl-rain", "fig-rain"]
+        assert all(item["status"] == "confirmed" for item in checked)
+        table_ids = [(item["id"], item["block"]) for item in doc["observations"]
+                     if item["format"] == fmt and item["kind"] == "table"]
+        assert table_ids == [("tbl-gauges", 7), ("tbl-rain", 6)]
+    handoff = tmp_path / "handoff"
+    assert main(["pack", "first", "--from", str(first), "--out", str(handoff)]) == 0
+    for number, stem in enumerate(("coverage", "rain"), 1):
+        assert (handoff / f"Fig{number}.tif").read_bytes() == (source.parent / f"art/{stem}.tif").read_bytes()
+
+
+@pytest.mark.parametrize("setting", ["auto", "never", 1, None])
+def test_unknown_table_placement_fails_before_a_build(tmp_path, setting):
+    config, _ = arrangements(tmp_path)
+    data = yaml.safe_load(config.read_text())
+    data["profiles"]["first"]["tables"]["placement"] = setting
+    config.write_text(yaml.safe_dump(data))
+    assert main(["check", "-p", "first", "-c", str(config)]) == 1

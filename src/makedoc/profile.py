@@ -24,6 +24,7 @@ from .schema import (
     PAGE_NUMBERING_DEFAULT,
     PAPER_CM,
     PAPER_TWIPS,
+    TABLE_PLACEMENT_CHOICES,
 )
 from .yaml_load import load_yaml
 
@@ -64,6 +65,11 @@ class Figures:
             "caption_position": self.caption_position,
             "placeholder_id": self.placeholder_id,
         }
+
+
+@dataclass(frozen=True)
+class Tables:
+    placement: str = "in_place"
 
 
 @dataclass(frozen=True)
@@ -132,6 +138,7 @@ class Profile:
     fonts: dict[str, str]
     limits: Limits = Limits()
     imports: dict[str, str] = field(default_factory=dict)
+    tables: Tables = Tables()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -155,6 +162,7 @@ class Profile:
             "references_new_page": self.references_new_page,
             "margins": self.margins.to_dict(),
             "figures": self.figures.to_dict(),
+            "tables": asdict(self.tables),
             "review_markup": self.review_markup.to_dict(),
             "fonts": dict(self.fonts),
             "limits": {k: v for k, v in asdict(self.limits).items() if v is not None and v is not False and v != ()},
@@ -631,6 +639,9 @@ def resolve_profile(
                              "in figures_from for every packet using it.")
 
     review_markup = _resolve_review_markup(raw_profile)
+    tables = raw_profile.get("tables", {})
+    if not isinstance(tables, dict) or tables.get("placement", "in_place") not in TABLE_PLACEMENT_CHOICES:
+        raise ValueError("tables.placement must be in_place or at_call.")
 
     margins = _resolve_margins(raw_profile)
 
@@ -655,6 +666,7 @@ def resolve_profile(
         references_new_page=references_new_page,
         margins=margins,
         figures=figures,
+        tables=Tables(tables.get("placement", "in_place")),
         review_markup=review_markup,
         fonts=_resolve_fonts(raw_profile),
         limits=_resolve_limits(raw_profile),

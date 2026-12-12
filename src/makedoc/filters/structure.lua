@@ -440,6 +440,11 @@ local function place_figures(blocks, figures, config)
       return rendered_in_text(figures[index], config.caption_position)
     end)
   end
+  if config.placement == "legends_at_call" then
+    return without_markers(blocks, function(index)
+      return {legend(figures[index])}
+    end)
+  end
   blocks = without_markers(blocks)
   for _, figure in ipairs(figures) do
     if figure.id == "" then
@@ -639,7 +644,11 @@ local function check_figure_links(doc, figures, inventory, objects)
     local value = text:lower():match("^%s*(.-)%s*$")
     local full = value:match("^fig%.?%s*(s?%d+)%.?$") or value:match("^figure%.?%s*(s?%d+)%.?$")
     local number = full or value:match("^(s?%d+)%.?$")
-    if label and number and label ~= "Fig. " .. number:upper() .. "." then
+    local explicit = objects[id]
+    local table_number = value:match("^table%s*(%d+)%.?$") or value:match("^(%d+)%.?$")
+    if explicit and explicit.kind == "table" and table_number and table_number ~= explicit.number then
+      report('table link #' .. id .. ' reads "' .. text .. '", expected ' .. explicit.label)
+    elseif label and number and label ~= "Fig. " .. number:upper() .. "." then
       local expected = label == "" and "an unnumbered figure" or label
       report('figure link #' .. id .. ' reads "' .. text .. '", expected ' .. expected)
     elseif not ids[id] and (full or id:lower():match("^fig[%-%._:]") or (number and not id:match("^ref%-"))) then
@@ -667,6 +676,81 @@ local function heading_starts_with(block, word)
     return false
   end
   return stringify(block.content):lower():match("^%s*" .. word .. "%f[%W]") ~= nil
+end
+
+-- Collect figures and explicitly numbered tables before inserting any.
+-- Walking only the original body means a caption or cell cannot pick an order.
+-- Ties between different object types follow the links in the same paragraph.
+local function place_at_calls(blocks, figures, config)
+  local move_images = config.placement == "legends_at_call"
+  local move_tables = config.table_placement == "at_call"
+  if not move_images and not move_tables then return blocks, figures end
+  local pending, order = {}, pandoc.List()
+  local function register(id, entry)
+    if not id or id == "" then fail("First-mention placement requires a unique #id.") end
+    if pending[id] then fail("Duplicate first-mention target #" .. id) end
+    pending[id] = entry
+    order:insert(id)
+  end
+  if move_images then
+    for _, figure in ipairs(figures) do register(figure.id, {figure=figure}) end
+  end
+  local body = pandoc.List()
+  for _, block in ipairs(blocks) do
+    if move_tables and block.t == "Div" and block.classes:includes("numbered")
+        and block.identifier:match("^tbl%-.+") then
+      register(block.identifier, {block=block})
+    elseif not (move_images and block.t == "RawBlock" and block.format == FIGURE_MARKER) then
+      body:insert(block)
+    end
+  end
+  local out, arranged = pandoc.List(), pandoc.List()
+  local function encounter(link, prose)
+    if link.attributes.from or link.target:sub(1, 1) ~= "#" then return end
+    local id = percent_decode(link.target:sub(2))
+    local item = pending[id]
+    if not item then return end
+    if not prose then
+      fail("First mention of #" .. id .. " is nested or outside prose. Cite it first in a top-level paragraph.")
+    end
+    pending[id] = nil
+    if item.figure then
+      arranged:insert(item.figure)
+      out:insert(pandoc.RawBlock(FIGURE_MARKER, tostring(#arranged)))
+    else
+      out:insert(item.block)
+    end
+  end
+  local function skip(element) return element, false end
+  local function inspect(block, prose)
+    pandoc.Pandoc({block}):walk({
+      traverse = "topdown",
+      Table = skip, Figure = skip, Image = skip, Cite = skip,
+      Div = function(div)
+        if div.identifier == "refs" or div.classes:includes("references") then return div, false end
+      end,
+      Note = function(note)
+        for _, inner in ipairs(note.content) do inspect(inner, false) end
+        return note, false
+      end,
+      Link = function(link) encounter(link, prose) end,
+    })
+  end
+  local references = nil
+  for _, block in ipairs(body) do
+    out:insert(block)
+    if block.t == "Header" then
+      if references and block.level <= references then references = nil end
+      if heading_starts_with(block, "references") then references = block.level end
+    end
+    if not references then inspect(block, block.t == "Para") end
+  end
+  for _, id in ipairs(order) do
+    if pending[id] then
+      fail("Uncited #" .. id .. ". Add a link in a top-level paragraph for first-mention placement.")
+    end
+  end
+  return out, move_images and arranged or figures
 end
 
 local function has_refs_div(blocks)
@@ -774,6 +858,7 @@ function Pandoc(doc)
   preflight = setting(map, "preflight", false)
   local config = {
     placement = setting(map, "placement", "pages"),
+    table_placement = setting(map, "table_placement", "in_place"),
     caption_position = setting(map, "caption_position", "top"),
     placeholder_id = setting(map, "placeholder_id", "figures"),
     references_new_page = setting(map, "references_new_page", true),
@@ -802,6 +887,7 @@ function Pandoc(doc)
   end
   local figures
   blocks, figures = extract_figures(blocks)
+  blocks, figures = place_at_calls(blocks, figures, config)
   local objects
   blocks, objects = numbered_blocks(blocks)
   blocks = arrange_sections(blocks, config.references_new_page)

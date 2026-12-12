@@ -333,6 +333,8 @@ For separate art, add `delivery="sites.tif"` to a numbered image with a stable I
 
 Use `figures: {placement: legends_end}` to collect legends after the main document while delivering art separately. Declare the profile in `figures_from` in every packet selecting it. A profile-only proof can show the art but cannot be packed.
 
+For first-mention order use `figures: {placement: legends_at_call}` with external files and optionally `tables: {placement: at_call}`. Cite targets in top-level prose via `[](#id){.xref}`. Check tie order, table values, counter changes and the ID-to-artwork map. A proof can demonstrate the layout. Check current journal requirements separately.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

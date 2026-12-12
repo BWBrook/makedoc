@@ -300,3 +300,96 @@ def test_figure_targets_and_supplement_numbers_must_be_distinct(tmp_path: Path) 
     )))
     assert "multiple figures have the same target #fig-a" in result.warnings
     assert "multiple figures are labelled Fig. S1." in result.warnings
+
+
+def first_mentions(tmp_path, body, *, tables=True, figures=True):
+    import yaml
+
+    source = f"""# A survey
+
+{body}
+
+::: {{#tbl-total .numbered}}
+
+| Sites | Days |
+|-------|------|
+| 22    | 37   |
+
+: Follow-up at [](#fig-late){{.xref}}.
+
+:::
+
+![Label referencing [](#fig-early){{.xref}}.]({FIG}){{#fig-late}}
+
+![First panel.]({FIG}){{#fig-early}}
+"""
+    manuscript(tmp_path, source,
+               tables={"placement": "at_call" if tables else "in_place"})
+    path = tmp_path / "build.yaml"
+    config = yaml.safe_load(path.read_text())
+    if figures:
+        config["profiles"]["p"]["figures"] = {"placement": "legends_at_call"}
+        config["packets"] = {"send": {"anonymous": False, "figures_from": ["p"],
+                                      "files": [{"profile": "p", "format": "docx", "as": "report.docx"}]}}
+    path.write_text(yaml.safe_dump(config))
+    return resolve(load_profile(path))
+
+
+def test_at_call_ties_order_and_caption_exclusions(tmp_path):
+    # The moved table points to #fig-late before any eligible mention of that figure.
+    proof = first_mentions(tmp_path, """See [](#tbl-total){.xref} and **[](#fig-early){.xref}**.
+
+A second paragraph calls [](#fig-late){.xref} after [](#fig-early){.xref}.
+
+End of text.""")
+    assert not nodes(proof.blocks, "Image")
+    paragraphs = [text(b) for b in proof.blocks if b["t"] == "Para"]
+    assert paragraphs == [
+        "See Table 1 and Fig. 1.",
+        "Table 1. Follow-up at Fig. 2.",
+        "Fig. 1. First panel.",
+        "A second paragraph calls Fig. 2 after Fig. 1.",
+        "Fig. 2. Label referencing Fig. 1.",
+        "End of text.",
+    ]
+    assert len(nodes(proof.blocks, "Table")) == 1
+    assert not proof.warnings
+
+
+@pytest.mark.parametrize("fragment", [
+    "- See [](#fig-early){.xref}.", "> See [](#fig-early){.xref}.",
+    "## Heading [](#fig-early){.xref}", "A note.^[See [](#fig-early){.xref}.]",
+    "::: {.aside}\nSee [](#fig-early){.xref}.\n:::",
+])
+def test_reject_first_mention_outside_top_level_paragraph(tmp_path, fragment):
+    with pytest.raises(BuildError, match="First mention of #fig-early"):
+        first_mentions(tmp_path, fragment + "\n\nSee [](#fig-early){.xref}, [](#fig-late){.xref}, [](#tbl-total){.xref}.")
+
+
+@pytest.mark.parametrize("fragment", [
+    "No mention.", "`[](#fig-late){.xref}`", "## References\n\nSee [](#fig-late){.xref}.",
+    "::: {#refs}\nSee [](#fig-late){.xref}.\n:::",
+    "| Site |\n|------|\n| [](#fig-late){.xref} |",
+    "See [](#fig-late){.xref from=other}.",
+])
+def test_ineligible_mentions_cannot_determine_order(tmp_path, fragment):
+    with pytest.raises(BuildError, match="Uncited #fig-late"):
+        first_mentions(tmp_path, "Use [](#fig-early){.xref} and [](#tbl-total){.xref}.\n\n" + fragment)
+
+
+def test_table_order_can_change_without_moving_figures(tmp_path):
+    result = first_mentions(tmp_path, "Use [](#tbl-total){.xref}.\n\nAfter the call.", figures=False)
+    assert [f.id for f in arranged_figures(result.blocks)] == ["fig-late", "fig-early"]
+    assert text(result.blocks).index("Table 1. Follow-up") < text(result.blocks).index("After the call.")
+    assert len(nodes(result.blocks, "Image")) == 2
+
+
+def test_first_mention_includes_hand_links_and_checks_stale_table_numbers(tmp_path):
+    result = first_mentions(tmp_path, "See [Table 3](#tbl-total), [these sites](#fig-early) and Fig. [](#fig-late){.number}.")
+    assert any("expected Table 1" in warning for warning in result.warnings)
+    assert "See Table 3, these sites and Fig. 2." in text(result.blocks)
+
+
+def test_numbered_table_must_have_an_eligible_mention(tmp_path):
+    with pytest.raises(BuildError, match="Uncited #tbl-total"):
+        first_mentions(tmp_path, "Panels [](#fig-early){.number} and [](#fig-late){.number}.")

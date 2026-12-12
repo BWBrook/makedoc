@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Place and number separate legends and explicitly numbered tables by first mention with `legends_at_call` and `tables.placement: at_call`. Warn about stale numeric links to numbered tables.
+
 - Add `figures.placement: legends_end`. Require complete production artwork and a declared packet for any legends-only profile, including previews.
 
 - Bind explicit `delivery` artwork to figure IDs and computed filenames. `figures_from` adds checked originals to packets. Compare manuscript graphics and proposed deliveries side by side.

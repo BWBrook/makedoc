@@ -162,9 +162,17 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
         if isinstance(c, list):
             visit(c, owner=owner, context=context)
 
+    table_label = ""
     for number, (block, ordinal) in enumerate(zip(blocks, ordinals, strict=True), 1):
         pos = {"source": ordinal, "block": number}
-        visit(block)
+        visit(block, owner=table_label if block.get("t") == "Table" else "")
+        # A moved native table follows its generated caption. Associate cells
+        # with that label even when two tables have identical data.
+        table_label = ""
+        if not ordinal and block.get("t") == "Para":
+            for inline in block["c"][:1]:
+                if inline["t"] == "Span" and dict(inline["c"][0][2]).get("custom-style") == "MakedocTableLabel":
+                    table_label = inline["c"][0][0]
     return items
 
 
@@ -217,6 +225,8 @@ class Inventory:
         def identity(item):
             if item["kind"] == "image":
                 return "image", item["path"], item["unlabelled"], item["alt"], item["width"]
+            if item["kind"] == "table":
+                return "table", item["id"]
             return item["kind"], item.get("target", item.get("path", item.get("unlabelled", item["text"])))
 
         originals = defaultdict(deque)

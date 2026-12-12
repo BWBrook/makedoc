@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .packet import Packet
 
 SETTINGS = ("page_numbers", "line_spacing", "line_numbering", "references_new_page",
-            "figures", "margins", "fonts", "review_markup", "limits")
+            "figures", "tables", "margins", "fonts", "review_markup", "limits")
 
 
 def _short(value: str, length: int = 140) -> str:

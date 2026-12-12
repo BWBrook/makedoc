@@ -74,6 +74,7 @@ def diagnostic(message: str, phase: str, profile: str | None, severity: str = "e
         ("PNG", "IMAGE_PNG"), ("PDF image", "IMAGE_PDF"), ("figure target", "FIGURE_TARGET"),
         ("link target", "LINK_TARGET"),
         ("numbered target", "REFERENCE_TARGET"), ("ambiguous target", "REFERENCE_AMBIGUOUS"),
+        ("First mention of", "FIRST_MENTION"), ("Uncited #", "FIRST_MENTION"), ("table link", "TABLE_NUMBER"),
         ("figure link", "FIGURE_NUMBER"), ("figures are labelled", "FIGURE_NUMBER"),
         ("Overfull", "TEX_OVERFLOW"), ("Pandoc failed", "PANDOC_FAILED"),
         ("Verification failed", "OUTPUT_INVALID"), ("bibliography", "BIBLIOGRAPHY"),
