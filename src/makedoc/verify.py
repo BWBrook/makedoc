@@ -240,6 +240,7 @@ def verify_outputs(outputs: dict[Path, Path], anonymous: bool, profile: Profile 
     if evidence:
         evidence.require_preservation()
         results["observations"] = evidence.observations
+        results["rendered"] = evidence.rendered
     return results
 
 

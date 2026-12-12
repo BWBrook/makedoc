@@ -340,6 +340,7 @@ class _Job:
     images: list[Path]
     rasters: dict[Path, Path]
     inventory: Inventory
+    library: dict[str, dict] = field(default_factory=dict)
     table_reviews: list[str] = field(default_factory=list)
     tex_files: set[Path] = field(default_factory=set)
 
@@ -488,7 +489,7 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
             finding.source = str(path)
             report.add(finding)
     rasters = _plan_rasters(document, images, work) if docx and not inventory.imports else {}
-    return _Job(profile, work, keep, inputs, warnings, list(images), rasters, inventory)
+    return _Job(profile, work, keep, inputs, warnings, list(images), rasters, inventory, library=library)
 
 
 def _linked_document(job: _Job, labels: dict, docx: bool) -> None:
@@ -734,6 +735,8 @@ def build_profiles(
 
             def check_inputs() -> None:
                 check_destinations(_protected(jobs), targets)
+                if proof and proof.previous:
+                    proof.previous.recheck()
                 for item in batch.files.values():
                     item.verify()
 

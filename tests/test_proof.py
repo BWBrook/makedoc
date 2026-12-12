@@ -159,3 +159,75 @@ def test_gallery_uses_safe_shared_previews_and_escaped_alt(tmp_path):
     page = (target / "index.html").read_text()
     assert "North &lt; south?" in page and "Photo &amp; map." in page and "dpi" in page
     assert_links(target)
+
+
+@needs_pdf
+def test_repeat_build_ignores_packaging_and_preserves_lists(tmp_path, proof_copy, capsys):
+    config = proof_copy.parents[1] / "build.yaml"
+    assert main(["verify", "-c", str(config), "--against", str(proof_copy)]) == 1
+    assert "requires --proof" in capsys.readouterr().err
+    command = ["verify", "-c", str(config), "--against", str(proof_copy), "--proof", str(tmp_path / "repeat")]
+    assert main([*command, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["proof"]["changes"] == 0
+    result = load_snapshot(tmp_path / "repeat")
+    assert result.details["changes"] == []
+    assert result.receipt["against"]["receipt_sha256"] == load_snapshot(proof_copy).receipt["receipt_sha256"]
+    assert_links(result.root)
+
+
+@needs_pdf
+def test_changed_value_artwork_numbering_record_and_omitted_profile(tmp_path):
+    import yaml
+    from support import TESTBED
+
+    a, b = tmp_path / "first", tmp_path / "next"
+    shutil.copytree(TESTBED, tmp_path / "pilot", ignore=shutil.ignore_patterns("build"))
+    study = tmp_path / "pilot/study"
+    source = study / "article.md"
+    fig = next(line for line in source.read_text().splitlines() if line.startswith("!["))
+    added = '![Sampling.](coverage.png){#fig-second width=40% fig-alt="Coverage."}'
+    source.write_text(source.read_text().replace(fig, fig + "\n\n" + added))
+    config = tmp_path / "pilot/settings/study.yaml"
+    raw = yaml.safe_load(config.read_text())
+    raw["default_profile"] = "blind"
+    raw["profiles"] = {k: raw["profiles"][k] for k in ("blind", "si")}
+    config.write_text(yaml.safe_dump(raw))
+    command = ["verify", "-c", str(config), "--proof"]
+    assert main([*command, str(a), "--all"]) == 0
+    source.write_text(source.read_text().replace(fig + "\n\n" + added, added + "\n\n" + fig)
+                      .replace("[29]", "[32]").replace("Gauge counts and regional means.", "Revised means."))
+    shutil.copyfile(study / "coverage.png", study / "rain.png")
+    bib = tmp_path / "pilot/references/fixture_refs.yaml"
+    bib.write_text(bib.read_text().replace("Synthetic workflow validation", "Edited title"))
+    assert main([*command, str(b), "-p", "blind", "--against", str(a)]) == 0
+    changes = load_snapshot(b).details["changes"]
+    kinds = [entry["kind"] for entry in changes]
+    assert kinds.count("number") == 2
+    assert {"claim", "artwork", "order", "record", "membership", "object"} <= set(kinds)
+    assert not {"layout", "passage"}.intersection(kinds)
+    assert any("caption" in entry["summary"] for entry in changes)
+    claim = next(entry for entry in changes if entry["kind"] == "claim")
+    assert (claim["before"], claim["after"], claim["claim"]) == ("29", "32", "C02")
+    assert claim["location"]["section"] == "abstract"
+    images = next(entry["images"] for entry in changes if entry["kind"] == "artwork")
+    assert len(set(images)) == 2 and all((b / path).is_file() for path in images)
+    a.rename(tmp_path / "moved")
+    assert_links(b)
+    html = (b / "index.html").read_text()
+    assert "Check all occurrences of C02" in html and "Profile omitted" in html
+    assert "Edited title" in html and "Synthetic workflow validation" in html
+    assert "No differences" not in html and str(a) not in html
+
+
+@needs_pdf
+def test_identity_and_output_roles_count_even_with_no_new_text(tmp_path, proof_copy):
+    from copy import deepcopy
+    from makedoc.compare import compare
+
+    old = load_snapshot(proof_copy)
+    receipt = deepcopy(old.receipt)
+    receipt["files"][0]["export"] = "article.pdf"
+    receipt["build"]["tool_versions"]["pandoc"] = "other"
+    changes = compare(tmp_path, old, receipt, old.details)
+    assert [c["kind"] for c in changes] == ["toolchain", "membership"]
+    assert changes[-1]["after"].endswith("article.pdf")

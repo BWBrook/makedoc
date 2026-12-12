@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare an intact previous proof with `verify --proof DIR --against PREVIOUS`. Show changed values, artwork, labels, cited works, text, membership and layout separately.
+
 - Show per-use artwork, alt text and measured placement in an offline proof. Give uncertain passages a short excerpt or origin.
 
 - Add `verify --proof DIR`. Install a fresh private offline report, a versioned receipt, inspection details and read-only copies of the verified documents under the batch rollback guard.

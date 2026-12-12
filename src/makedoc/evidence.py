@@ -18,6 +18,7 @@ class Evidence:
     aux: Path
     observations: list[dict] = field(default_factory=list)
     placements: dict[int, dict] = field(default_factory=dict)
+    rendered: dict[str, str] = field(default_factory=dict)
 
     def add(self, fmt: str, item: dict, state: str, reason: str, *, kind: str = "",
             page: int | None = None, target: str = "", code: str = "CONTENT_MISMATCH") -> None:

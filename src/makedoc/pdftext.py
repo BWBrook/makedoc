@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 
 from .content import fragments, in_order, normal, passages
 from .evidence import Evidence
-from .inventory import GAP
+from .inventory import GAP, digest
 from .profile import Profile
 
 
@@ -194,6 +194,8 @@ def pdf_content(checks: Evidence, path: Path, pdf, profile: Profile | None) -> N
         checks.add("pdf", {"kind": "title"}, "confirmed" if same else "needs_inspection",
                    "Title property matches." if same else "Check PDF title metadata and any preamble overrides.")
     pages, positioned = extract_pages(path, pdf, profile)
+    if pages:
+        checks.rendered["pdf"] = digest("\f".join(p.text for p in pages))
     _prose(checks, pages, positioned)
     for item in checks.inventory.planned:
         if item["kind"] == "math" and item["context"] != "description":

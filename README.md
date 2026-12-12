@@ -253,6 +253,16 @@ Keep the directory private and intact. Ignore the proof tree in your paper’s G
 
 The proof gallery shows a local preview, the printed caption, the supplied description and available measurements for each use. It renders ordinary raster images and single-page PDFs when supported. Inspect unsupported or very large images directly in the finished copies. A preview never substitutes for supplied artwork.
 
+### Read a revision
+
+```bash
+makedoc verify --all --proof proofs/r2 --against proofs/r1
+```
+
+Open `proofs/r2/index.html`. The first panel groups shared edits and links changed values to other occurrences of that claim. It keeps the earlier image beside the new one even if you move the earlier proof. A new number for the same object appears separately. Check unmatched passages and omitted profiles. A page link appears only if there is evidence for the location.
+
+The comparison uses stable object IDs, paragraph fingerprints, selected CSL records, settings and output observations. It ignores container timestamps. It can miss changes in appearance or suggest a pairing between similar passages. Read the documents alongside the comparison.
+
 ## Development
 
 ```bash

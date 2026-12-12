@@ -23,10 +23,12 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False, surface: bool = False) -> str:
+def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False,
+                surface: bool = False, targets: bool = False) -> str:
     """Visible text or the subset counted in a word budget. Never stringify attributes."""
     if isinstance(node, list):
-        return "".join(inline_text(n, prose=prose, unlabelled=unlabelled, surface=surface) for n in node)
+        return "".join(inline_text(n, prose=prose, unlabelled=unlabelled, surface=surface,
+                                   targets=targets) for n in node)
     if not isinstance(node, dict):
         return ""
     kind, c = node.get("t"), node.get("c")
@@ -45,6 +47,8 @@ def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False, 
         return " "
     if kind in ("Math", "Code"):
         return c[1]
+    if targets and kind == "Link" and {"xref", "number"}.intersection(c[0][1]):
+        return "[" + c[2][0] + "]"
     if unlabelled and kind == "Link" and {"xref", "number"}.intersection(c[0][1]):
         return ""
     if unlabelled and kind == "Span" and dict(c[0][2]).get("custom-style") in (
@@ -52,7 +56,7 @@ def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False, 
         return ""
     if kind in ("Link", "Span", "Quoted", "Cite"):
         c = c[1]
-    return inline_text(c, prose=prose, unlabelled=unlabelled, surface=surface)
+    return inline_text(c, prose=prose, unlabelled=unlabelled, surface=surface, targets=targets)
 
 
 def table_rows(table: list):
@@ -109,6 +113,8 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
                 add("paragraph", text, context=context, id=attr[0] if attr else "",
                     surface=inline_text(c, surface=True).strip(), prose=inline_text(c, prose=True).strip(),
                     unlabelled=inline_text(c, unlabelled=True).strip())
+                if pos["source"] and context not in ("cell", "caption"):
+                    items[-1]["excerpt"] = inline_text(c, targets=True).strip()
         elif kind == "Note":
             add("note")
             visit(c, context="note")

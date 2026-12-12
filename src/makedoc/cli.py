@@ -71,6 +71,7 @@ def parser() -> argparse.ArgumentParser:
     build.set_defaults(anonymous=False)
     verify.set_defaults(pdf=True, docx=True, strict=True)
     verify.add_argument("--proof", metavar="DIR", help="write a private offline proof in a new directory")
+    verify.add_argument("--against", metavar="DIR", help="compare a new proof with this intact previous proof")
     verify.add_argument(
         "--anonymous", action="store_true",
         help="reject author details in the profile, source metadata and PDF/DOCX properties",
@@ -153,10 +154,13 @@ def cmd_build(args: argparse.Namespace) -> int:
     workdir = Path(args.workdir) if args.workdir else None
     verifying = args.command == "verify"
     proof = None
+    if verifying and args.against is not None and not args.proof:
+        raise ValueError("--against requires --proof with a new destination.")
     if verifying and args.proof:
         from .proof import Proof
+        from .receipt import load_snapshot
 
-        proof = Proof(Path(args.proof))
+        proof = Proof(Path(args.proof), previous=load_snapshot(Path(args.against)) if args.against else None)
     for result in build_profiles(profiles, config_file, config, formats, workdir, strict=args.strict,
                                  verify=verifying, anonymous=args.anonymous, report=args.report, proof=proof):
         if args.json:
@@ -184,6 +188,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     if proof and not args.json:
         print(f"Private proof  {proof.target / 'index.html'}")
         print(f"File fingerprint  {args.report.proof['fingerprint']}")
+        if proof.previous:
+            print(f"Comparison  {args.report.proof['changes']} differences against "
+                  f"{proof.previous.receipt['fingerprint'][:12]}")
     return 0
 
 

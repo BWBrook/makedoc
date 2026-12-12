@@ -169,6 +169,59 @@ def _claims(receipt: dict, docs: dict) -> str:
             'documents. Check rounding, units and meaning with the analysis.</p>' + "".join(rows) + '</section>')
 
 
+def _changes(receipt: dict, details: dict) -> str:
+    earlier = details["against"]
+    if not earlier:
+        return ""
+    docs = details["profiles"]
+    claims = {key for doc in docs.values() for item in doc["items"] if item["kind"] == "claim"
+              for key in item["keys"] if key.startswith("C")}
+    groups = defaultdict(list)
+    for entry in details["changes"]:
+        key = (entry["kind"], entry["summary"], entry["before"], entry["after"],
+               entry.get("claim"), tuple(entry.get("images", [])))
+        groups[key].append(entry)
+    priority = ("membership", "claim", "artwork", "record", "object", "number", "title", "passage")
+    main, extra = [], []
+    for key in sorted(groups, key=lambda k: priority.index(k[0]) if k[0] in priority else len(priority)):
+        kind, summary, before, after, claim, images = key
+        locations = []
+        for change in groups[key]:
+            name, at = change["profile"], change["location"]
+            if name:
+                locations.append(_location(receipt, name, docs[name], at) if at else e(name))
+        content = ""
+        if images:
+            content = '<div class="pair">' + "".join(
+                _picture({"thumbnail": path, "alt": summary + " · " + label}, label)
+                for path, label in zip(images, ("Earlier · " + (before or "Graphic"), "Now · " + (after or "Graphic")))
+            ) + "</div>"
+        elif before or after:
+            if len(before) + len(after) < 85 and before and after:
+                style = "value" if kind == "claim" else ""
+                content = f'<div class="{style}"><del>{e(before)}</del> → <ins>{e(after)}</ins></div>'
+            else:
+                content = '<div class="pair">' + "".join(
+                    f'<div><small>{label}</small><p>{e(value)}</p></div>'
+                    for label, value in (("Earlier", before), ("Now", after)) if value
+                ) + "</div>"
+        if claim in claims:
+            content += link("#claim-" + claim, f"Check all occurrences of {claim}")
+        row = (f'<div class="item"><h3>{e(summary)}</h3>{content}'
+               f'<div class="meta">{"<br>".join(locations)}</div></div>')
+        (main if kind in priority and len(main) < 8 else extra).append(row)
+    description = (f'Compared with {e(earlier["created_at_utc"][:10])} · '
+                   f'<code>{e(earlier["fingerprint"][:12])}</code>')
+    body = '<div class="panel">' + "".join(main) + "</div>" if main else ""
+    if extra:
+        body += (f'<details class="card"{" open" if not main else ""}><summary>'
+                 f'Other differences and unmatched items ({len(extra)})</summary>' + "".join(extra) + "</details>")
+    if not groups:
+        body = '<p>No differences detected in the tracked content, settings or file selection.</p>'
+    return ('<section id="changes"><h2>What changed</h2><p class="muted">' + description +
+            '. Shared edits are grouped. Timestamps and file packaging are ignored.</p>' + body + '</section>')
+
+
 def _evidence(receipt: dict, docs: dict) -> str:
     rows = []
     for name, doc in docs.items():
@@ -199,6 +252,9 @@ def render(receipt: dict, details: dict) -> str:
     revision = git.get("sha", "")[:10] + (" (local changes)" if git.get("dirty") else "")
     byline = f"{date} · {revision}" if revision else date
     art, claims = _figures(receipt, docs), _claims(receipt, docs)
+    changes = _changes(receipt, details)
+    reading = "Revision review" if changes else "Full reading"
+    comparison = link("#changes", "Changes") if changes else ""
     nav = link("#art", "Artwork") if art else ""
     if claims:
         nav += link("#claims", "Claims")
@@ -210,10 +266,10 @@ def render(receipt: dict, details: dict) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>{e(title)} · Private proof</title><style>{css}</style></head>
 <body><nav><a class="wordmark" href="#top">makedoc<span>Private proof</span></a>
-<div class="flex"><a href="#files">Files</a><a href="#inspect">Inspect</a>{nav}<a href="#evidence">Checks</a></div></nav>
+<div class="flex">{comparison}<a href="#files">Files</a><a href="#inspect">Inspect</a>{nav}<a href="#evidence">Checks</a></div></nav>
 <main id="top"><header><div class="flex"><span class="eyebrow">{e(byline)}</span><span class="tag">Machine checks passed</span></div>
-<h1>{e(title)}</h1><div class="flex"><p>Full reading · {profiles} · {count} verified files</p>
+<h1>{e(title)}</h1><div class="flex"><p>{reading} · {profiles} · {count} verified files</p>
 <span class="num">{e(receipt["fingerprint"][:12])}</span></div></header>
 <aside class="notice"><h3>Read these copies before sharing</h3><p>Review each document in full. Check the figures, captions, equations and page breaks. Keep this folder private.</p>{blind}</aside>
-{_documents(receipt, docs)}{_attention(receipt, docs)}{art}{claims}{_evidence(receipt, docs)}
+{changes}{_documents(receipt, docs)}{_attention(receipt, docs)}{art}{claims}{_evidence(receipt, docs)}
 </main><footer class="flex">Private working copy · {e(date)} UTC<a href="#top">Back to top ↑</a></footer></body></html>"""

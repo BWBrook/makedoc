@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 from .docx import STANDARD_NAMESPACES as NS, W_NS
 from .evidence import Evidence
-from .inventory import GAP, Inventory
+from .inventory import GAP, Inventory, digest
 
 # Deliberately avoid NFKC, case folding, punctuation removal and numeric coercion.
 # In particular a sign, exponent or changed digit must survive normalisation.
@@ -153,6 +153,7 @@ def word_content(checks: Evidence, documents: dict[str, ET.Element], title: str)
         native += len(root.findall(".//m:oMath", NS))
     for notes, lines in paragraphs.items():
         _word_passages(checks, lines, notes)
+    checks.rendered["docx"] = digest("\n".join([*paragraphs[False], *paragraphs[True], *map(word_text, tables)]))
     _word_tables(checks, tables)
     maths = [i for i in inventory.planned if i["kind"] == "math" and i["context"] != "description"]
     for item in maths:

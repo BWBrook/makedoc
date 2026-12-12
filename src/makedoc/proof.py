@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,8 +15,8 @@ from .inventory import digest
 from .markup import raw_role
 from .outputs import fresh_directory
 from .preview import Gallery
-from .receipt import SCHEMA, copy_member, fingerprint, load_snapshot, seal, write_json
-from .report import Report
+from .receipt import SCHEMA, Snapshot, copy_member, fingerprint, load_snapshot, seal, write_json
+from .report import Problem, Report
 
 if TYPE_CHECKING:
     from .build import _Job
@@ -50,6 +51,12 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
                 detail["origin"] = Path(profile.author_metadata).name
         if detail["format"] == "pdf" and detail["page"] and detail["kind"] != "link":
             locations.setdefault((detail["source"], detail["block"]), set()).add(detail["page"])
+    bindings, captions = defaultdict(list), defaultdict(list)
+    for item in inv.items:
+        if item["kind"] == "claim" and item["text"]:
+            bindings[item["block"]].append(item)
+        if item["kind"] == "paragraph" and item["context"] == "caption":
+            captions[item["block"]].append(item["text"])
     for item in inv.items:
         kind = item["kind"]
         if kind == "paragraph" and item["context"] in ("cell", "caption", "description"):
@@ -59,7 +66,7 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
         if kind == "heading":
             sections[item["id"]] = item["text"]
         pages = locations.get((item["source"], item["block"]), set())
-        text = item["text"]
+        text = item.get("excerpt", item["text"])
         entry = {
             "kind": kind, "id": item.get("id", ""), "section": item["section"],
             "source": item["source"], "block": item["block"],
@@ -72,8 +79,19 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
             entry["level"] = item["level"]
         if kind == "claim":
             entry["keys"] = item["keys"]
+        if kind == "paragraph" and item["block"] in bindings:
+            # Suppress a duplicate excerpt only for unambiguous replacements
+            # that leave the *entire* rest of the paragraph identical.
+            masked = text
+            for span in bindings[item["block"]]:
+                if masked.count(span["text"]) == 1:
+                    masked = masked.replace(span["text"], "\0" + ".".join(span["keys"]) + "\0")
+            entry["masked"] = digest(masked)
         if kind == "table":
-            entry.update(rows=len(item["rows"]), text_sha256=fingerprint(item["rows"]))
+            caption = " ".join(captions[item["block"]])
+            excerpt = " · ".join(" | ".join(row) for row in item["rows"][:4]).replace("\ufffc", "…")
+            entry.update(rows=len(item["rows"]), text_sha256=fingerprint(item["rows"]),
+                         text=_short(excerpt), caption=_short(caption), caption_sha256=digest(caption))
         if kind == "image":
             path = Path(item["path"])
             entry.update(alt=item["alt"], width=item["width"], artwork_sha256=inputs.get(path),
@@ -82,10 +100,14 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
         if kind == "raw":
             entry.update(format=item["format"], text="")
         items.append(entry)
-    settings = profile.to_dict()
+    # Use the same representation as the JSON saved in a previous proof.
+    settings = json.loads(json.dumps(profile.to_dict()))
     return {
         "title": inv.title, "sources": sources, "sections": sections,
+        "source_sha256": [inputs[Path(path)] for path in profile.manuscript_sources],
         "items": items, "labels": inv.labels, "measurements": measurements,
+        "cited_titles": {key: _short(str(job.library[key].get("title") or ""))
+                         for key in measurements["citations"]["records"]},
         "observations": observations,
         "author_sha256": inputs.get(Path(profile.author_metadata)) if profile.author_metadata else None,
         "settings": {k: settings[k] for k in SETTINGS},
@@ -96,9 +118,17 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
 @dataclass
 class Proof:
     target: Path
+    previous: Snapshot | None = None
     expected: str | None = None
 
     def prepare(self, protected: list[Path]) -> None:
+        if self.previous:
+            prior = self.previous.root.resolve()
+            for path in protected:
+                resolved = path.resolve()
+                if resolved == prior or prior in resolved.parents:
+                    raise Problem("PATH_COLLISION", "Keep build inputs and outputs outside the comparison proof.")
+            protected = [*protected, prior]
         self.target = fresh_directory(self.target, protected)
 
     def verify(self, root: Path) -> None:
@@ -133,8 +163,20 @@ class Proof:
             "findings": [{"code": f.code, "profile": f.profile, "severity": f.severity} for f in report.findings],
         }
         details = {"profiles": documents, "changes": [], "against": None}
+        if self.previous:
+            from .compare import compare
+
+            earlier = self.previous.receipt
+            details["against"] = {k: earlier[k] for k in ("created_at_utc", "fingerprint", "run_id", "receipt_sha256")}
+            receipt["against"] = details["against"]
+            try:
+                details["changes"] = compare(root, self.previous, receipt, details)
+            except (KeyError, IndexError, TypeError, AttributeError) as exc:
+                raise Problem("PROOF_INVALID", "The previous proof has an incompatible observation index.") from exc
         write_json(root / "details.json", details)
         (root / "index.html").write_text(render(receipt, details), encoding="utf-8")
         self.expected = seal(root, receipt)
         report.proof = {"path": str(self.target), "fingerprint": receipt["fingerprint"],
                         "receipt_sha256": self.expected, "run_id": receipt["run_id"]}
+        if self.previous:
+            report.proof["changes"] = len(details["changes"])
