@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 3.0.0 (2026-12-12)
 
-See [MIGRATING.md](MIGRATING.md) before moving an existing pin. [The quick start](README.md#quick-start) covers a first manuscript and a revision.
+Build and verify related manuscripts together, review the changes in a private proof, then export the files you inspected. See [MIGRATING.md](MIGRATING.md) before moving an existing pin. [The quick start](README.md#quick-start) covers a first manuscript and a revision.
+
+This major release isolates Pandoc templates, rejects multipage image files and changes inferred document titles. Journal production layouts are experimental. The author still checks the pages, identity clues and journal requirements before submission.
 
 ### Starting and checking a paper
 
@@ -53,6 +55,7 @@ See [MIGRATING.md](MIGRATING.md) before moving an existing pin. [The quick start
 
 ### Tests and documentation
 
+- Ignore local proof and handover folders in the tool checkout as well as newly initialised projects.
 - Test the built wheel from a fresh directory on Python 3.10 in CI, including a blind proof and byte-for-byte export.
 - Update installation, upgrade and handover instructions for the v3 command.
 - Add a separate four-profile synthetic study to exercise a shared article, blind copy, supplement and two-page brief.

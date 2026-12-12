@@ -4,4 +4,7 @@ __pycache__/
 *.pyc
 .venv/
 testbed/build/
+/build/
+/proofs/
+/handoff/
 *.egg-info/
