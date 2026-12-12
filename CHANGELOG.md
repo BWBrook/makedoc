@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Download the CI Pandoc installer into the runner's temporary directory so a clean checkout reports clean manuscript provenance.
+
 - Simplify contributor instructions while retaining the build, compatibility and fixture checks.
 
 ### Build and source integrity

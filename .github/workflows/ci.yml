@@ -27,8 +27,8 @@ jobs:
 
       - name: Install Pandoc 3
         run: |
-          curl -fsSL -o pandoc.deb https://github.com/jgm/pandoc/releases/download/3.6.4/pandoc-3.6.4-1-amd64.deb
-          sudo dpkg -i pandoc.deb
+          curl -fsSL -o "$RUNNER_TEMP/pandoc.deb" https://github.com/jgm/pandoc/releases/download/3.6.4/pandoc-3.6.4-1-amd64.deb
+          sudo dpkg -i "$RUNNER_TEMP/pandoc.deb"
 
       - uses: astral-sh/setup-uv@v5
 
