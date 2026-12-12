@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Simplify contributor instructions while retaining the build, compatibility and fixture checks.
+
 ### Build and source integrity
 
 - Stage all selected profiles before replacing final files. Reject collisions with build inputs, work files or other selected outputs. On a strict warning or failed render, keep previous outputs and manifests intact. Restore previous files on a replacement error.
