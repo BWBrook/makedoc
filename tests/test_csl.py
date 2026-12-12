@@ -118,7 +118,7 @@ def test_dependent_style_is_preserved_and_names_its_parent(repository, capsys) -
 
 
 @needs_pandoc
-def test_build_tracks_local_parent_as_resolved_by_pandoc(tmp_path: Path, monkeypatch) -> None:
+def test_build_tracks_local_parent_as_resolved_by_pandoc(tmp_path: Path, monkeypatch, capsys) -> None:
     monkeypatch.chdir(tmp_path)
     parent = tmp_path / "parent.csl"
     parent.write_bytes(FIXTURE_CSL.read_bytes())
@@ -131,6 +131,10 @@ def test_build_tracks_local_parent_as_resolved_by_pandoc(tmp_path: Path, monkeyp
     hashes = {item["path"]: item["sha256"] for item in manifest["inputs"]}
     assert hashes[str(parent)] == sha256_file(parent)
     assert hashes[str(child)] == sha256_file(child)
+    capsys.readouterr()
+    assert main(["check", "--resolved", "--json", "-c", "build.yaml"]) == 0
+    details = json.loads(capsys.readouterr().out)["measurements"]["p"]["citations"]
+    assert details["style_sha256"] == [hashes[str(child)], hashes[str(parent)]]
 
 
 @needs_pandoc

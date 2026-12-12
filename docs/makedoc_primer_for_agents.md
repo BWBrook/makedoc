@@ -305,6 +305,8 @@ Review the first and last rows at page breaks. An estimated tall row in `measure
 
 Treat `REVIEW_VISIBLE` and `RAW_BODY` as content checks. Resolve edits at the source, keep examples in code and use shared Markdown for results. A deliberate review profile may render edit traces.
 
+Look under `measurements.citations` for selected record fingerprints and the local style chain. Investigate `CITATION_SHARED_DOI` before merging or deleting records. A digest records the input. Validation of the cited work stays with the authors.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

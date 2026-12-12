@@ -225,6 +225,10 @@ Run `check --resolved` before building. It identifies a raw body fragment that w
 
 The scanner checks for visible review notation before expansion, skipping code and comments. Resolve these edits in Markdown. Use `review_markup: {enabled: true}` for a deliberate review copy. Its manifest records the affected source ordinals and lines.
 
+### What changed in the references
+
+Resolved checks and verification record the selected CSL records by key and SHA-256, including `nocite` and `@*`. A separate list fingerprints the local style followed by any local parents. An empty list means Pandoc’s default. Records with the same normalised DOI appear together for inspection. Record identity is independent of whether the style prints a bibliography. Makedoc does no external DOI lookup.
+
 ## Development
 
 ```bash

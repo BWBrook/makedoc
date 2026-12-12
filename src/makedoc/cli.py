@@ -161,6 +161,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         for output in result.outputs:
             print(f"[{profile.name}] wrote {output}")
         _print_budget(profile.name, result.measurements)
+        for keys in result.measurements.get("citations", {}).get("shared_dois", []):
+            print(f"[{profile.name}] Check for a shared DOI in " + ", ".join(keys))
         for review in result.measurements.get("table_reviews", []):
             print(f"[{profile.name}] {review}")
         if limit := profile.limits.max_pdf_pages:

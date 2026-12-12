@@ -31,7 +31,7 @@ from .outputs import check_destinations, destinations, publish
 from .prepare import prepare_markdown, structure_metadata
 from .profile import Profile, load_config
 from .references import dependencies, expand, import_labels
-from .refs import load_bibliography_keys
+from .refs import citation_evidence, load_bibliography
 from .report import Finding, Problem, Report, collect_warnings, diagnostic, warn
 from .verify import check_source_metadata, verify_installed, verify_outputs
 
@@ -160,7 +160,7 @@ def _image_pages(path: Path) -> int:
         raise ValueError(f"Unreadable PDF image {path}. Export one unlocked page.") from exc
 
 
-def document_resources(data: dict) -> tuple[dict[Path, list[list[str]]], set[str]]:
+def document_resources(data: dict, *, wildcard: bool = False) -> tuple[dict[Path, list[list[str]]], set[str]]:
     """Index citations and local image targets, including repeated uses and metadata."""
     images: dict[Path, list[list[str]]] = {}
     citations = set()
@@ -181,7 +181,7 @@ def document_resources(data: dict) -> tuple[dict[Path, list[list[str]]], set[str
                 visit(value)
 
     visit(data)
-    return images, citations - {"*"}
+    return images, citations if wildcard else citations - {"*"}
 
 
 def _common_args(profile: Profile, resolved: Path) -> list[str]:
@@ -345,7 +345,7 @@ class _BuildInputs:
         self.started = time.time_ns()
         self.config = config
         self.files = {config.path: config}
-        self.bibliography = cache(load_bibliography_keys)
+        self.bibliography = cache(load_bibliography)
         self.parent = cache(independent_parent)
         # A previous output can itself be corrupt. Diagnose the collision first.
         @cache
@@ -409,8 +409,9 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
     if verify:
         paths.extend(Path(path) for path in profile.lint_sources)
     inputs = [batch.config, *(batch.capture(path) for path in dict.fromkeys(paths))]
+    style_start = len(inputs)
     style_warnings = _style_inputs(Path(profile.csl), inputs, batch, strict) if profile.csl else []
-    keys = batch.bibliography(Path(profile.bibliography))
+    library = batch.bibliography(Path(profile.bibliography))
     if not verify:
         problems = lint_tables([Path(path) for path in profile.manuscript_sources])
         if problems:
@@ -429,7 +430,16 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
     if verify:
         if anonymous:
             check_source_metadata(document["meta"])
-        errors.extend(check_sources(profile, keys, citations)[0])
+        errors.extend(check_sources(profile, set(library), citations)[0])
+        meta = document["meta"]
+        nocite = document_resources(meta.get("nocite", {}), wildcard=True)[1]
+        styles = [batch.files[Path(profile.csl)], *inputs[style_start:]] if profile.csl else []
+        evidence = citation_evidence(library, citations, nocite, [i.record["sha256"] for i in styles],
+                                     meta.get("suppress-bibliography", {}).get("c") is True)
+        report.measurements[profile.name]["citations"] = evidence
+        for group in evidence["shared_dois"]:
+            report.add(Finding("CITATION_SHARED_DOI", "Selected records share a DOI. Check " + ", ".join(group),
+                               "resolve", profile.name, severity="inspection"))
     for finding in source_differences(profile, inventory, formats):
         if strict:
             errors.append(finding)

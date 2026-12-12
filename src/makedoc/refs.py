@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 from .markdown_scan import scan_markdown_lines
 from .yaml_load import load_yaml
@@ -24,10 +27,10 @@ class CitationHit:
     line: int
 
 
-def load_bibliography_keys(path: Path) -> set[str]:
+def load_bibliography(path: Path) -> dict[str, dict]:
     data = load_yaml(path)
     if data is None or data == {} or data == {"references": None}:
-        return set()
+        return {}
     if not isinstance(data, dict) or not isinstance(data.get("references"), list):
         raise ValueError(f"{path}: expected a CSL YAML 'references' list.")
 
@@ -44,7 +47,38 @@ def load_bibliography_keys(path: Path) -> set[str]:
         if key in entries:
             raise ValueError(f"{path}: duplicate bibliography id {key!r} in entries {entries[key]} and {index}.")
         entries[key] = index
-    return set(entries)
+    return {record["id"]: record for record in data["references"]}
+
+
+def load_bibliography_keys(path: Path) -> set[str]:
+    return set(load_bibliography(path))
+
+
+def _doi(value: str) -> str:
+    return re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "",
+                  unquote(value).strip().casefold()).strip()
+
+
+def citation_evidence(records: dict[str, dict], cited: set[str], nocite: set[str],
+                      style_hashes: list[str], suppress: bool) -> dict:
+    """Bind the requested keys to CSL records, separately from the formatted bibliography."""
+    selected = sorted(set(records) if "*" in nocite else (cited | nocite) & records.keys())
+    hashes, groups = {}, {}
+    for key in selected:
+        record = records[key]
+        try:
+            raw = json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Cannot fingerprint CSL record {key!r}. Check nested keys and aliases.") from exc
+        hashes[key] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        doi = _doi(str(record.get("DOI") or record.get("doi") or ""))
+        if doi.startswith("10.") and "/" in doi:
+            groups.setdefault(doi, []).append(key)
+    return {
+        "records": hashes, "nocite": sorted(nocite), "style_sha256": style_hashes,
+        "suppress_bibliography": suppress,
+        "shared_dois": sorted(keys for keys in groups.values() if len(keys) > 1),
+    }
 
 
 def scan_citations(source: Path) -> list[CitationHit]:
