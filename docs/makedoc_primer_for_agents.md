@@ -194,7 +194,7 @@ Select profiles with `-p NAME` (repeatable) or `--all`. With neither, `default_p
 
 makedoc arranges figures written at the top level of the document. An image inside a fenced div, a list or a table is left to Pandoc, which gives it its own `Figure N:` caption; do not mix that with makedoc's numbering.
 
-Vector figures can be supplied as PDF. The PDF output embeds them as they are, and the DOCX gets a 300 dpi PNG.
+Supply one readable, unencrypted page per local PDF image. Split multipage art into named figures or supply a single composite. The PDF output embeds them as they are, and the DOCX gets a 300 dpi PNG.
 
 ### LaTeX additions
 

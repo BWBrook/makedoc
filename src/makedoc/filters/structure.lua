@@ -574,6 +574,9 @@ local function meta_blocks(value)
 end
 
 function Pandoc(doc)
+  if doc.meta["makedoc-inventory"] ~= nil then
+    fail("The metadata key makedoc-inventory is reserved. Rename it in the manuscript.")
+  end
   local map = doc.meta.makedoc or {}
   local config = {
     placement = setting(map, "placement", "pages"),
@@ -597,5 +600,10 @@ function Pandoc(doc)
   blocks = place_figures(blocks, figures, config)
   local result = pandoc.Pandoc(blocks, metadata.meta)
   check_figure_links(result, figures)
+  local inventory = { schema = 1, figures = pandoc.List() }
+  for _, figure in ipairs(figures) do
+    inventory.figures:insert({ id = figure.id, path = figure.image.src, label = figure.label })
+  end
+  result.meta["makedoc-inventory"] = pandoc.MetaString(pandoc.json.encode(inventory))
   return result
 end

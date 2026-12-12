@@ -19,6 +19,7 @@ import yaml
 
 from .csl import independent_parent
 from .docx import normalize_docx
+from .inventory import Inventory
 from .layout import render_layout
 from .lint import check_sources, lint_tables
 from .manifest import InputFile, build_provenance, manifest_path, profile_inputs, write_manifest
@@ -93,6 +94,11 @@ def _run_pandoc(args: list[str], label: str) -> list[str]:
 
 
 def _resolve(profile: Profile, work: Path) -> tuple[Path, list[str]]:
+    _, _, warnings = _parse(profile, work)
+    return work / "resolved.json", warnings
+
+
+def _parse(profile: Profile, work: Path) -> tuple[dict, Inventory, list[str]]:
     """Parse the sources once and arrange them for the profile; both formats build from this."""
     prepared = work / "prepared.md"
     prepared.write_text(prepare_markdown(profile), encoding="utf-8")
@@ -110,7 +116,29 @@ def _resolve(profile: Profile, work: Path) -> tuple[Path, list[str]]:
         ],
         "the document structure",
     )
-    return resolved, warnings
+    document = json.loads(resolved.read_bytes())
+    inventory = Inventory.take(document)
+    resolved.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    return document, inventory, warnings
+
+
+def _image_pages(path: Path) -> int:
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+
+    try:
+        with path.open("rb") as stream:
+            source = PdfReader(stream, strict=True)
+            if source.is_encrypted:
+                raise ValueError("encrypted PDF")
+            pages = len(source.pages)
+            if pages == 1:
+                box = source.pages[0].mediabox
+                if not (box.width > 0 and box.height > 0):
+                    raise ValueError("invalid page dimensions")
+            return pages
+    except (PyPdfError, OSError, ValueError, LookupError, AttributeError, TypeError) as exc:
+        raise ValueError(f"Unreadable PDF image {path}. Export one unlocked page. {exc}") from exc
 
 
 def document_resources(data: dict) -> tuple[dict[Path, list[list[str]]], set[str]]:
@@ -292,6 +320,7 @@ class _BuildInputs:
         self.files = {config.path: config}
         self.bibliography = cache(load_bibliography_keys)
         self.parent = cache(independent_parent)
+        self.image_pages = cache(_image_pages)
 
     def capture(self, path: Path) -> InputFile:
         if path not in self.files:
@@ -339,8 +368,7 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
         problems = lint_tables([Path(path) for path in profile.manuscript_sources])
         if problems:
             raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
-    resolved, warnings = _resolve(profile, work)
-    document = json.loads(resolved.read_bytes())
+    document, inventory, warnings = _parse(profile, work)
     images, citations = document_resources(document)
     warnings.extend(style_warnings)
     if verify:
@@ -350,6 +378,16 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
         if errors:
             raise BuildError("\n".join(errors))
     inputs.extend(batch.capture(path) for path in images)
+    for path in images:
+        if path.suffix.lower() == ".pdf":
+            try:
+                count = batch.image_pages(path)
+                if count != 1:
+                    raise ValueError(f"PDF image {path} has {count} pages. Split it into named panels "
+                                     "or export a single page for embedding.")
+            except ValueError as exc:
+                ids = inventory.image_ids(path)
+                raise BuildError(f"{ids}: {exc}" if ids else str(exc)) from exc
     rasters = _plan_rasters(document, images, work) if docx else {}
     return _Job(profile, work, keep, inputs, warnings, list(images), rasters)
 

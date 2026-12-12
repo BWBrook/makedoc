@@ -12,6 +12,8 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 
 | Previously accepted | Required correction |
 | --- | --- |
+| `![Sites](sites.pdf){#fig-map}` where the file has two pages | Export one intentional composite, or write `![North](north.pdf){#fig-north}` and `![South](south.pdf){#fig-south}` and update their links. |
+| Authored `makedoc-inventory` metadata | Rename it to `study-inventory`. The old name is reserved for the structure filter. |
 | Document includes custom Letter pages under `margins: {paper_size: a4}` | For an all-Letter document use `margins: {paper_size: letter}`. Otherwise remove the override and keep A4 throughout. |
 | Two `manuscript_sources:` entries in one mapping | Combine them in one list. A single override of `<<: *common` is still fine. |
 | `corresponding: "false"` | Use `corresponding: false`. Review addresses in previous documents because the quoted string was truthy. |
