@@ -22,6 +22,7 @@ REVIEW_SUBSTITUTION_RE = re.compile(r"\{~~(?P<old>.*?)~>(?P<new>.*?)~~\}")
 REVIEW_ADDITION_RE = re.compile(r"\{\+\+(?P<text>.*?)\+\+\}")
 REVIEW_DELETION_RE = re.compile(r"\{--(?P<text>.*?)--\}")
 REVIEW_NOTE_RE = re.compile(r"\{>>(?P<text>.*?)<<\}")
+REVIEW_START = re.compile(r"\{(?:\+\+|--|~~|>>)|\[Reviewer note:|\*\*\[[+-] .+? [+-]\]\*\*")
 SOURCE_MARKER_FORMAT = "makedoc-source"
 
 
@@ -196,11 +197,17 @@ def source_marker(value: str) -> str:
     return f"```{{={SOURCE_MARKER_FORMAT}}}\n{value}\n```"
 
 
-def prepare_markdown(profile: Profile) -> str:
+def prepare_markdown(profile: Profile, *, traces: list[dict] | None = None) -> str:
     chunks: list[str] = []
     for index, raw in enumerate(profile.manuscript_sources, 1):
         path = Path(raw)
-        lines = path.read_text(encoding="utf-8").splitlines()
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        # Capture before the enabled review filter expands or obscures the tokens.
+        if traces is not None and REVIEW_START.search(text):
+            for number, (visible, searchable) in enumerate(scan_lines(lines), 1):
+                if visible and REVIEW_START.search(searchable):
+                    traces.append({"source": index, "line": number})
         lines = apply_review_markup(lines, profile.review_markup.enabled)
         chunks.append(source_marker(f"{index} {path.resolve()}") + "\n\n" + "\n".join(lines).rstrip())
     chunks.append(source_marker("end"))

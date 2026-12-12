@@ -58,7 +58,9 @@ class Finding:
     remedy: str = ""
 
     def __str__(self) -> str:
-        location = f"{self.source}:{self.line}: " if self.source and self.line else ""
+        location = f"{self.source}: " if self.source else ""
+        if self.source and self.line:
+            location = f"{self.source}:{self.line}: "
         return location + self.message + (" " + self.remedy if self.remedy else "")
 
 

@@ -219,6 +219,12 @@ Set `limits: {require_figure_alt: true}` to require a description for each manus
 
 Give long tables a real heading row. It repeats on later pages. Word can split an unusually tall row, which makedoc flags for inspection using estimated text height. XeLaTeX can break between rows. Split a single oversized row in the source if it clips. A vertical overflow diagnostic points to unusually large cells when present, counting header rows. Inspect the caption, units and last row in both documents.
 
+### Content that only one writer understands
+
+Run `check --resolved` before building. It identifies a raw body fragment that would be left out of either output, including a raw paragraph next to a page break. Standalone page breaks, HTML comments and preamble settings are separate. A draft build warns and a strict build stops when an intended format cannot carry the fragment. For a deliberately TeX-only document, `build --pdf --strict` can include TeX body content.
+
+The scanner checks for visible review notation before expansion, skipping code and comments. Resolve these edits in Markdown. Use `review_markup: {enabled: true}` for a deliberate review copy. Its manifest records the affected source ordinals and lines.
+
 ## Development
 
 ```bash

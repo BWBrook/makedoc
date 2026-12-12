@@ -129,7 +129,7 @@ local function resolve_image(image, source_dir)
   return image
 end
 
-local function resolve_images(blocks, source_count, ordinals)
+local function resolve_images(blocks, source_count, ordinals, raw_items)
   local out = pandoc.List()
   local count, source, complete = 0, nil, false
   local common_dir
@@ -160,16 +160,22 @@ local function resolve_images(blocks, source_count, ordinals)
     else
       local dir = source and pandoc.path.directory(source)
       if ordinals then ordinals:insert(count) end
-      out:insert(pandoc.walk_block(block, {
-        RawBlock = function(raw)
-          if raw.format == "makedoc-source" then
-            missing_boundary()
-          end
-        end,
-        Image = function(image)
-          return resolve_image(image, dir)
-        end,
-      }))
+      local function record_raw(raw)
+        if raw.format == "makedoc-source" then missing_boundary() end
+        raw_items:insert({source=count, block=#out+1, format=raw.format, text=raw.text})
+      end
+      -- walk_block visits children. A top-level raw block is itself the root.
+      if block.t == "RawBlock" then
+        record_raw(block)
+        out:insert(block)
+      else
+        out:insert(pandoc.walk_block(block, {
+          RawBlock = record_raw, RawInline = record_raw,
+          Image = function(image)
+            return resolve_image(image, dir)
+          end,
+        }))
+      end
     end
   end
   if not complete or count ~= source_count then
@@ -737,7 +743,9 @@ function Pandoc(doc)
 
   local inventory = { schema = 1, figures = pandoc.List(), placement = config.placement }
   if setting(map, "inspect", false) then inventory.sources = pandoc.List() end
-  local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")), inventory.sources)
+  inventory.raw = pandoc.List()
+  local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")),
+                                            inventory.sources, inventory.raw)
   inventory.title = file_title(doc.meta, blocks)
   if inventory.title ~= "" then doc.meta["title-meta"] = pandoc.MetaString(inventory.title) end
   -- An independent snapshot before any layout edits. Python reduces this to observations

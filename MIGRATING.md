@@ -12,6 +12,7 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 
 | Previously accepted | Required correction |
 | --- | --- |
+| `The estimate is \textbf{12}.` in a strict two-format build, or `{++12++}` in a clean copy | Write `The estimate is **12**.` for both formats and accept or reject the source edit. Use `review_markup: {enabled: true}` to keep visible edits in a review build. |
 | `# Supplementary information` followed by `## Our study` when both should appear in the Word title | Change the second heading to `## Our study {.subtitle}`. The PDF and Word title will be “Supplementary information — Our study”. Leave ordinary section headings alone. |
 | A div with class `.numbered` used only for styling | Rename the styling class to `.study-item`. Use `.numbered` only on a supported top-level object. |
 | Personal `reference.docx` or `templates/default.latex` in Pandoc’s data directory | Set supported options explicitly in the profile, for example `fonts: {main: Charter}` for PDF or `line_spacing: 1.5`. Add deliberate PDF preamble settings in `header-includes`. Stay on the old pin if a required custom template has no equivalent. |

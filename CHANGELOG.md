@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Warn on visible review tokens with expansion off and on raw body content absent from a requested format. Resolved and strict builds reject these differences. A deliberately enabled review build records the affected lines.
+
 - Keep Word heading rows with their table, permit unusually tall rows to continue and flag them for inspection. TeX vertical overflow now identifies large cells worth checking.
 
 - Carry `fig-alt` through to Word, including unnumbered and repeated graphics. Check embedded bytes, descriptions and placed resolution per use. Add `limits.require_figure_alt` and Pillow for image measurements.

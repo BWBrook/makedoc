@@ -25,6 +25,7 @@ from .inventory import Inventory, large_table_cells
 from .layout import render_layout
 from .lint import check_sources, lint_tables
 from .manifest import InputFile, build_provenance, manifest_path, profile_inputs, write_manifest
+from .markup import source_differences
 from .markdown_scan import scan_markdown_lines
 from .outputs import check_destinations, destinations, publish
 from .prepare import prepare_markdown, structure_metadata
@@ -113,7 +114,8 @@ def _parse(profile: Profile, work: Path, *, inspect: bool = False,
            preflight: bool = False) -> tuple[dict, Inventory, list[str]]:
     """Parse the sources once and arrange them for the profile; both formats build from this."""
     prepared = work / "prepared.md"
-    prepared.write_text(prepare_markdown(profile), encoding="utf-8")
+    traces = []
+    prepared.write_text(prepare_markdown(profile, traces=traces), encoding="utf-8")
     settings = work / "structure.yaml"
     metadata = structure_metadata(profile)
     metadata["makedoc"]["inspect"] = inspect
@@ -134,6 +136,7 @@ def _parse(profile: Profile, work: Path, *, inspect: bool = False,
     )
     document = json.loads(resolved.read_bytes())
     inventory = Inventory.take(document)
+    inventory.reviews = traces
     resolved.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
     return document, inventory, warnings
 
@@ -397,7 +400,8 @@ def _structure_finding(message: str, profile: Profile) -> Finding:
 
 
 def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | None, *,
-             docx: bool, strict: bool, verify: bool, anonymous: bool, report: Report) -> _Job:
+             docx: bool, strict: bool, verify: bool, anonymous: bool, report: Report,
+             formats: tuple[str, ...] = FORMATS) -> _Job:
     work.mkdir()
     if anonymous and profile.author_metadata:
         raise BuildError("Anonymous submission: remove author_metadata from this profile.")
@@ -426,6 +430,15 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
         if anonymous:
             check_source_metadata(document["meta"])
         errors.extend(check_sources(profile, keys, citations)[0])
+    for finding in source_differences(profile, inventory, formats):
+        if strict:
+            errors.append(finding)
+        else:
+            finding.severity = "warning"
+            report.add(finding)
+            warnings.append(str(finding))
+    if inventory.reviews:
+        report.measurements.setdefault(profile.name, {})["review_lines"] = inventory.reviews
     for problem in errors:
         report.add(problem)
     if errors and not preflight:
@@ -640,7 +653,7 @@ def build_profiles(
                     keep = keep / profile.name
                 job = _prepare(profile, batch, Path(temp) / str(index), keep,
                                docx=selected and "docx" in formats, strict=strict, verify=verify,
-                               anonymous=anonymous and selected, report=report)
+                               anonymous=anonymous and selected, report=report, formats=formats)
                 if not selected and strict and job.warnings:
                     raise BuildError("\n".join(job.warnings))
                 jobs.append(job)
@@ -654,6 +667,8 @@ def build_profiles(
                     report.profile, report.phase = profile.name, "render"
                     staged = _render(job, formats, batch)
                     for warning in job.warnings:
+                        if any(f.profile == profile.name and str(f) == warning for f in report.findings):
+                            continue
                         report.add(diagnostic(warning, "render", profile.name, "error" if strict else "warning"))
                     if strict and job.warnings:
                         details = "\n".join(f"warning [{profile.name}]: {w}" for w in job.warnings)
