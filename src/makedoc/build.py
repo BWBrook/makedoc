@@ -58,6 +58,7 @@ class BuildResult:
     outputs: list[Path]
     manifest: Path
     warnings: list[str] = field(default_factory=list)
+    measurements: dict = field(default_factory=dict)
 
 
 def require_tools(formats: tuple[str, ...]) -> None:
@@ -469,11 +470,18 @@ def build_profiles(
                         raise BuildError(f"{len(job.warnings)} warning(s) with --strict\n{details}")
                     target = manifest_path(profile)
                     manifest = job.work / "manifest.json"
-                    verification = verify_outputs(staged, anonymous) if verify else None
-                    write_manifest(manifest, profile, provenance, job.inputs, staged, job.warnings, verification)
+                    checks = None
+                    measurements = {}
+                    if verify or (profile.limits.max_pdf_pages and "pdf" in formats):
+                        checks = verify_outputs(staged, anonymous, profile, pages_only=not verify)
+                        measurements["pdf_pages"] = checks["pdf"]["pages"]
+                    elif profile.limits.max_pdf_pages:
+                        measurements["pdf_pages"] = None
+                    write_manifest(manifest, profile, provenance, job.inputs, staged, job.warnings,
+                                   checks if verify else None, measurements)
                     outputs.update(staged)
                     manifests[target] = manifest
-                    results.append(BuildResult(profile, list(staged), target, job.warnings))
+                    results.append(BuildResult(profile, list(staged), target, job.warnings, measurements))
                 failed = False
             finally:
                 _keep_work(jobs, targets, failed=failed)

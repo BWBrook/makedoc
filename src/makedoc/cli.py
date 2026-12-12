@@ -146,6 +146,10 @@ def cmd_build(args: argparse.Namespace) -> int:
             print(f"warning [{profile.name}]: {warning}", file=sys.stderr)
         for output in result.outputs:
             print(f"[{profile.name}] wrote {output}")
+        if limit := profile.limits.max_pdf_pages:
+            count = result.measurements["pdf_pages"]
+            status = str(count) if count is not None else "not measured (DOCX only)"
+            print(f"[{profile.name}] PDF pages: {status}, maximum {limit}")
         if verifying:
             extra = " and anonymous metadata" if args.anonymous else ""
             print(f"[{profile.name}] verified sources, PDF, DOCX, links, SHA-256{extra}")

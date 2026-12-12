@@ -179,6 +179,10 @@ Each successful build writes `<output_stem>_build_manifest.json` beside the outp
 
 Pin makedoc by release tag, as in the `uvx` command above, or by commit hash for an immutable pin. TeX and Pandoc remain system dependencies; the manifest records which versions ran.
 
+## Page budgets
+
+Add `limits: {max_pdf_pages: 2}` to a brief profile to enforce a positive, whole-page limit. Every build that writes this PDF checks the count and paper size before installing any selected output. Use `--workdir DIR` to see the first excess page in `out.pdf`. A DOCX-only build reports that the PDF was not measured. `verify` always checks the declared paper size, allowing rotation and rounding within one point.
+
 ## Development
 
 ```bash

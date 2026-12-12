@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -71,6 +71,21 @@ class ReviewMarkup:
 
 
 @dataclass(frozen=True)
+class Limits:
+    max_pdf_pages: int | None = None
+
+
+def _resolve_limits(raw: dict[str, Any]) -> Limits:
+    limits = raw.get("limits", {})
+    if not isinstance(limits, dict):
+        raise ValueError("limits must be a mapping.")
+    pages = limits.get("max_pdf_pages")
+    if "max_pdf_pages" in limits and (type(pages) is not int or pages < 1):
+        raise ValueError("limits.max_pdf_pages must be a positive integer.")
+    return Limits(max_pdf_pages=pages)
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     description: str
@@ -94,6 +109,7 @@ class Profile:
     figures: Figures
     review_markup: ReviewMarkup
     fonts: dict[str, str]
+    limits: Limits = Limits()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -119,6 +135,7 @@ class Profile:
             "figures": self.figures.to_dict(),
             "review_markup": self.review_markup.to_dict(),
             "fonts": dict(self.fonts),
+            "limits": {k: v for k, v in asdict(self.limits).items() if v is not None},
         }
 
 
@@ -602,6 +619,7 @@ def resolve_profile(
         figures=figures,
         review_markup=review_markup,
         fonts=_resolve_fonts(raw_profile),
+        limits=_resolve_limits(raw_profile),
     )
 
 

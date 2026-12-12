@@ -141,6 +141,7 @@ def write_manifest(
     outputs: dict[Path, Path],
     warnings: list[str],
     verification: dict | None = None,
+    measurements: dict | None = None,
 ) -> None:
     manifest = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -152,4 +153,6 @@ def write_manifest(
     }
     if verification is not None:
         manifest["verification"] = verification
+    if measurements:
+        manifest["measurements"] = measurements
     target.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

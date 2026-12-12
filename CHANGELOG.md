@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a profile PDF page limit enforced before installing any outputs. Verify the paper dimensions of each page. DOCX-only builds report the limit as unmeasured.
+
 - Download the CI Pandoc installer into the runner's temporary directory so a clean checkout reports clean manuscript provenance.
 
 - Simplify contributor instructions while retaining the build, compatibility and fixture checks.

@@ -12,6 +12,7 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 
 | Previously accepted | Required correction |
 | --- | --- |
+| Document includes custom Letter pages under `margins: {paper_size: a4}` | For an all-Letter document use `margins: {paper_size: letter}`. Otherwise remove the override and keep A4 throughout. |
 | Two `manuscript_sources:` entries in one mapping | Combine them in one list. A single override of `<<: *common` is still fine. |
 | `corresponding: "false"` | Use `corresponding: false`. Review addresses in previous documents because the quoted string was truthy. |
 | Two records with `id: field`, or `id: field` and `citation-key: other` on one record | Give each record a unique string ID, update citations to that ID and remove or match the optional alias. |

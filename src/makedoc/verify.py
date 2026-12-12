@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import posixpath
 import re
 from collections import Counter
@@ -13,6 +14,8 @@ from zipfile import BadZipFile, ZipFile
 
 from .docx import EMU_PER_TWIP, R_NS, STANDARD_NAMESPACES as NS, W_NS
 from .manifest import sha256_file
+from .profile import Profile
+from .schema import PAPER_CM
 
 IDENTITY_FIELDS = {
     "affiliation", "affiliations", "institution", "institutions", "organization",
@@ -69,13 +72,38 @@ def _check_xml_metadata(location: str, root: ET.Element) -> None:
             _check_field(location, field.rsplit("}", 1)[-1], value)
 
 
-def _pdf(path: Path, anonymous: bool) -> dict[str, int]:
+def _page_geometry(page, number: int, paper: str) -> None:
+    # A landscape sheet and a rotated portrait sheet use the same stock.
+    expected = sorted(cm * 72 / 2.54 for cm in PAPER_CM[paper])
+    if page.rotation % 90:
+        raise ValueError(f"PDF page {number} has invalid rotation {page.rotation}.")
+    for name, box in (("MediaBox", page.mediabox), ("CropBox", page.cropbox)):
+        dimensions = sorted(float(side) * float(page.user_unit) for side in (box.width, box.height))
+        if not all(math.isclose(actual, target, abs_tol=1) for actual, target in zip(dimensions, expected)):
+            raise ValueError(
+                f"PDF page {number} {name} measures {dimensions[0]:.1f} × {dimensions[1]:.1f} pt. "
+                f"Expected {paper.upper()}. Check margins.paper_size and any custom geometry."
+            )
+
+
+def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_only: bool = False) -> dict[str, int]:
     from pypdf import PdfReader
 
     with path.open("rb") as stream:
         pdf = PdfReader(stream, strict=True)
         if not len(pdf.pages):
             raise ValueError("PDF has no pages.")
+        if profile:
+            limit = profile.limits.max_pdf_pages
+            if limit and len(pdf.pages) > limit:
+                raise ValueError(
+                    f"PDF has {len(pdf.pages)} pages, maximum {limit}. "
+                    f"Inspect page {limit + 1} in the draft with --workdir. Previous files retained."
+                )
+            for number, page in enumerate(pdf.pages, 1):
+                _page_geometry(page, number, profile.margins.paper_size)
+        if pages_only:
+            return {"pages": len(pdf.pages)}
         if anonymous:
             for key, value in (pdf.metadata or {}).items():
                 _check_field("PDF information", key, str(value))
@@ -171,14 +199,18 @@ def _docx(path: Path, anonymous: bool) -> dict[str, int]:
         return {"drawings": _check_drawings(document), "internal_links": len(anchors)}
 
 
-def verify_outputs(outputs: dict[Path, Path], anonymous: bool) -> dict:
+def verify_outputs(outputs: dict[Path, Path], anonymous: bool, profile: Profile | None = None,
+                   *, pages_only: bool = False) -> dict:
     from pypdf.errors import PyPdfError
 
     results = {"anonymous": anonymous}
     for target, staged in outputs.items():
         fmt = target.suffix[1:]
         try:
-            results[fmt] = (_pdf if fmt == "pdf" else _docx)(staged, anonymous)
+            if fmt == "pdf":
+                results[fmt] = _pdf(staged, anonymous, profile, pages_only=pages_only)
+            elif not pages_only:
+                results[fmt] = _docx(staged, anonymous)
         except (BadZipFile, ET.ParseError, PyPdfError, LookupError, TypeError, AttributeError, ValueError) as exc:
             raise ValueError(f"Verification failed for {target.name}: {exc}") from exc
     return results

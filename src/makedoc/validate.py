@@ -9,6 +9,7 @@ from .prepare import load_author_metadata
 from .profile import Profile, load_config, resolve_profile
 from .schema import (
     ALLOWED_FIGURE_KEYS,
+    ALLOWED_LIMIT_KEYS,
     ALLOWED_MARGIN_KEYS,
     ALLOWED_PROFILE_KEYS,
     ALLOWED_REVIEW_MARKUP_KEYS,
@@ -63,6 +64,7 @@ def validate_schema(config: dict[str, Any], errors: list[str]) -> dict[str, Any]
 
         for key, allowed in (
             ("figures", ALLOWED_FIGURE_KEYS),
+            ("limits", ALLOWED_LIMIT_KEYS),
             ("margins", ALLOWED_MARGIN_KEYS),
             ("fonts", set(FONT_KEYS)),
             ("review_markup", ALLOWED_REVIEW_MARKUP_KEYS),
