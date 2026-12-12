@@ -13,7 +13,7 @@ from xml.etree import ElementTree as ET
 import pytest
 import yaml
 
-from makedoc.build import _resolve, document_images
+from makedoc.build import _resolve, document_resources
 from makedoc.profile import Profile, load_profile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -107,13 +107,13 @@ def resolve(profile: Profile) -> Resolved:
     """Run makedoc's structure stage (Pandoc plus structure.lua) and read back the result."""
     with tempfile.TemporaryDirectory(prefix="makedoc-test-") as temp:
         resolved, warnings = _resolve(profile, Path(temp))
-        doc = json.loads(resolved.read_text(encoding="utf-8"))
+        doc = json.loads(resolved.read_bytes())
         markdown = subprocess.run(
             ["pandoc", str(resolved), "-f", "json", "-t", "markdown", "--wrap=none"],
             check=True, capture_output=True, text=True,
         ).stdout
-        images = document_images(resolved)
-    return Resolved(doc["blocks"], doc["meta"], markdown, warnings, images)
+        images, _ = document_resources(doc)
+    return Resolved(doc["blocks"], doc["meta"], markdown, warnings, list(images))
 
 
 def resolve_markdown(profile: Profile) -> str:

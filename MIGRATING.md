@@ -23,6 +23,7 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 | A strict build with a clipped table or an oversized caption | Inspect `--workdir review` and `review/latex/input.log`. Reflow an unbreakable cell or shorten the caption. The PDF overflow threshold is 1 pt. |
 | `makedoc csl fetch "Ecology"` choosing a partial match | Run `makedoc csl search "Ecology"` and give the ID, for example `makedoc csl fetch "Ecology" --style-id ecology-letters`. Use `--force` for a remote refresh. |
 | A dependent CSL with `href="https://www.zotero.org/styles/parent"` | Save the parent locally and use a path such as `href="csl/parent.csl"` when running from the repository root. Remote parents fail strict builds. |
+| A persistent TeX rerun request visible only in `input.log` | Run `makedoc build --strict --workdir review` and correct the reference or layout reported in `review/latex/input.log`. The PDF stage makes at most one extra Pandoc call. |
 
 For blinded submission, replace a manual check of the author block alone with `makedoc verify -p blind --anonymous` and visual review of both files. Standard builds continue to allow authored metadata. DOCX pagination can change because drawings now fit both dimensions, paired captions stay attached where possible, and `line_numbering: section` inserts continuous sections at level-one headings. DOCX line numbering starts at 1. The PDF spacing presets are unchanged.
 

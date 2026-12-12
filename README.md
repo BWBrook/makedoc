@@ -68,6 +68,8 @@ A build starts from the sources in a private directory. Give each profile distin
 
 All selected profiles must finish before makedoc replaces any final files. A render error, a changed input or a warning under `--strict` leaves the previous successful outputs in place. Check the exit status before using those files. With `--workdir DIR`, a strict failure can leave drafts as `out.pdf` or `out.docx` there. A single-format build refreshes only that format and its manifest.
 
+Use `--all` or repeat `-p` to build related profiles together. A command reads the config once, reuses shared bibliography keys and input hashes, and checks the inputs again before installing the files. The next command starts fresh.
+
 ## Build profiles
 
 A config holds one or more profiles. Paths are relative to the config file.
@@ -142,7 +144,7 @@ Some styles delegate to an `independent-parent`. Keep the parent file locally to
   - A build warns when a numeric link such as `[Fig. 2](#fig-one)` or `[S1](#fig-sites-s1)` disagrees with its label, when a figure target is missing or repeated, or when supplementary numbers repeat. Descriptive links and panel references stay as written.
 - **LaTeX additions.** `header-includes` in a source file's YAML metadata is added to the preamble after makedoc's layout.
 - **Unicode.** Greek letters, relations, arrows and Unicode sub- and superscripts typed in body text are rendered through LaTeX fallbacks when the PDF font lacks them. If any character still has no glyph, the build fails and names it; nothing is dropped silently. Code spans use the monospace font and get no fallback.
-- **Images.** A 16-bit PNG with an alpha channel fails the PDF build, because xelatex would embed it fully transparent. Re-save it as 8-bit.
+- **Images.** The PDF build checks the first 26 bytes of each PNG for an invalid or truncated header and for 16-bit images with an alpha channel, which XeLaTeX renders fully transparent. Re-export those images as 8-bit. Repeated uses of a local PDF image share one 300 dpi PNG per DOCX.
 - **Source boundaries.** Close comments, fences and divs within each file. The filter checks each file marker in sequence and refuses to replace an author or figure placeholder containing content.
 - **Metadata images.** Relative paths in YAML metadata use the shared directory of the Markdown sources. When those sources span several directories, use absolute paths for metadata images.
 - **Code and comments.** makedoc arranges the document after Pandoc parses it. Lint, review markup and the citation audit share a source scanner that skips comments and code, including indented code, quoted fences and multiline code spans.
@@ -167,9 +169,11 @@ Bibliography entries nobody cites are counted but do not fail.
 
 Run `makedoc verify -p NAME`. It lints the sources, uses Pandoc's parsed citation keys with source locations where available, then builds PDF and DOCX strictly. It checks PDF pages and internal link destinations, DOCX bookmarks, embedded files and drawing dimensions. It compares the installed outputs with the manifest hashes while it can still restore the previous files. The manifest records the page, drawing and internal link counts. External URLs are not tested.
 
-For blinded review, run `makedoc verify -p NAME --anonymous` on a profile without `author_metadata`. This rejects known identifying fields in manuscript metadata, PDF document information and XMP, and DOCX core, custom and application properties. It reports the field without printing its value. It does not redact files. Inspect both documents yourself, including the text, images, acknowledgements and file names. Send only the reviewed submission files. Manifests and work directories contain local paths.
+For blinded review, run `makedoc verify -p NAME --anonymous` on a profile without `author_metadata`. This rejects known identifying fields in manuscript metadata, PDF document information and XMP, and DOCX core, custom and application properties. These include `author-meta`, `short-author`, `author-affiliation` and `pdfauthor`. It reports the field without printing its value. It does not redact files. Inspect both documents yourself, including the text, images, acknowledgements and file names. Send only the reviewed submission files. Manifests and work directories contain local paths.
 
 ## Reproducibility
+
+Pandoc runs XeLaTeX as needed. makedoc makes one extra PDF call for pagewise line numbering, missing auxiliary data or signs that references or layout still need another pass. A page reference can change line wrapping without a TeX warning. If a rerun request persists, inspect `latex/input.log` with `--workdir`. Strict builds reject unresolved warnings.
 
 Each successful build writes `<output_stem>_build_manifest.json` beside the outputs. It records tool versions, manuscript Git state, resolved settings, warnings and SHA-256 hashes for the config, sources, author data, bibliography, CSL, local images and requested outputs. PDF builds also include project-local dependencies found by XeLaTeX's recorder. System TeX files and remote resources are outside that inventory. Keep manifests private when submitting a blinded paper because they contain absolute paths.
 

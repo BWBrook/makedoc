@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .profile import Profile, load_config, load_profile, profile_names
+from .profile import Profile, profile_names, resolve_profile
 
 
 def sha256_file(path: Path) -> str:
@@ -78,21 +78,20 @@ def _installed_commit() -> str | None:
         return None
 
 
-def _build_products(config_path: Path) -> set[Path]:
+def _build_products(config_path: Path, config: dict, selected: list[Profile]) -> set[Path]:
     """Every file a build of any profile in this config writes."""
     products: set[Path] = set()
-    for name in profile_names(load_config(config_path)):
+    known = {profile.name: profile for profile in selected}
+    for name in profile_names(config):
         try:
-            profile = load_profile(config_path, name)
+            profile = known.get(name) or resolve_profile(config, name, config_path=config_path)
         except ValueError:
             continue
-        out = Path(profile.output_dir).resolve()
-        products.update(out / f"{profile.output_stem}{suffix}"
-                        for suffix in (".pdf", ".docx", "_build_manifest.json"))
+        products.update((Path(profile.pdf_out), Path(profile.docx_out), manifest_path(profile)))
     return products
 
 
-def manuscript_git(config_path: Path) -> dict[str, Any] | None:
+def manuscript_git(config_path: Path, config: dict, selected: list[Profile]) -> dict[str, Any] | None:
     """The manuscript repository's commit, and whether anything but build products has changed."""
     repo = config_path.resolve().parent
     sha = _first_line(["git", "rev-parse", "HEAD"], cwd=repo)
@@ -103,7 +102,7 @@ def manuscript_git(config_path: Path) -> dict[str, Any] | None:
                           check=False, capture_output=True, text=True, cwd=repo)
     if proc.returncode:
         raise ValueError(f"Could not determine manuscript Git status: {proc.stderr.strip()}")
-    products = _build_products(config_path)
+    products = _build_products(config_path, config, selected)
     entries = iter(proc.stdout.split("\0"))
     dirty = False
     for entry in entries:
@@ -120,10 +119,24 @@ def manifest_path(profile: Profile) -> Path:
     return Path(profile.output_dir) / f"{profile.output_stem}_build_manifest.json"
 
 
+def build_provenance(config_path: Path, config: dict, profiles: list[Profile]) -> dict[str, Any]:
+    """All profiles in the command use the same repository state and toolchain."""
+    return {
+        "makedoc_version": __version__,
+        "makedoc_commit": _installed_commit(),
+        "manuscript_git": manuscript_git(config_path, config, profiles),
+        "tool_versions": {
+            "pandoc": _first_line(["pandoc", "--version"]),
+            "xelatex": _first_line(["xelatex", "--version"]),
+            "python": sys.version.split()[0],
+        },
+    }
+
+
 def write_manifest(
     target: Path,
     profile: Profile,
-    git: dict[str, Any] | None,
+    provenance: dict[str, Any],
     inputs: list[InputFile],
     outputs: dict[Path, Path],
     warnings: list[str],
@@ -131,14 +144,7 @@ def write_manifest(
 ) -> None:
     manifest = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "makedoc_version": __version__,
-        "makedoc_commit": _installed_commit(),
-        "manuscript_git": git,
-        "tool_versions": {
-            "pandoc": _first_line(["pandoc", "--version"]),
-            "xelatex": _first_line(["xelatex", "--version"]),
-            "python": sys.version.split()[0],
-        },
+        **provenance,
         "profile": profile.to_dict(),
         "inputs": [item.record for item in inputs],
         "outputs": [file_record(staged, destination=dest) for dest, staged in outputs.items()],

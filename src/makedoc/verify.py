@@ -15,11 +15,15 @@ from .docx import EMU_PER_TWIP, R_NS, STANDARD_NAMESPACES as NS, W_NS
 from .manifest import sha256_file
 
 IDENTITY_FIELDS = {
-    "author", "authors", "authormeta", "authormetadata", "authorname", "authornames", "authorlist",
     "affiliation", "affiliations", "institution", "institutions", "organization",
     "organisation", "company", "manager", "creator", "lastmodifiedby", "contributor",
-    "email", "orcid", "corresponding", "correspondingauthor", "correspondence", "owner",
+    "email", "orcid", "corresponding", "correspondence", "owner",
 }
+AUTHOR_FIELD = re.compile(
+    r"(?:short|running|pdf|docx|corresponding|contact|lead|first|last|submitting|co)?authors?"
+    r"(?:meta(?:data)?|names?|list|short|running|notes?|affiliations?|institutions?|address(?:es)?"
+    r"|emails?|orcid|details?|info(?:rmation)?|contact|ids?)?"
+)
 CONTACT = re.compile(r"[\w.+-]+@[\w.-]+\.\w+|\b(?:\d{4}-){3}\d{3}[\dX]\b|[/\\](?:Users|home)[/\\]", re.I)
 
 
@@ -28,7 +32,7 @@ def _check_field(location: str, name: str, value: str) -> None:
     # PDF Creator normally names the producing application. XMP dc:creator names people.
     if location == "PDF information" and key == "creator" and value.strip() == "LaTeX via pandoc":
         return
-    if value.strip() and (key in IDENTITY_FIELDS or CONTACT.search(value)):
+    if value.strip() and (key in IDENTITY_FIELDS or AUTHOR_FIELD.fullmatch(key) or CONTACT.search(value)):
         raise ValueError(f"Anonymous submission: check {location} field {name!r} for identifying information.")
 
 
@@ -44,6 +48,10 @@ def check_source_metadata(metadata: dict) -> None:
             if node.get("t") == "MetaMap":
                 for key, child in node["c"].items():
                     visit((*names, key), child)
+            elif node.get("t") == "Image":
+                # The structure filter has expanded the destination to a local path.
+                attrs, caption, (_, title) = node["c"]
+                visit(names, ["image", attrs, caption, title])
             else:
                 visit(names, node.get("c"))
 

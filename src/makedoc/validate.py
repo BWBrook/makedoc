@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .prepare import load_author_metadata
-from .profile import load_config, resolve_profile
+from .profile import Profile, load_config, resolve_profile
 from .schema import (
     ALLOWED_FIGURE_KEYS,
     ALLOWED_MARGIN_KEYS,
@@ -81,28 +81,26 @@ def validate_schema(config: dict[str, Any], errors: list[str]) -> dict[str, Any]
     return profiles
 
 
-def validate_selected_profiles(
+def validate_profiles(
     config: dict[str, Any],
     config_path: Path,
     profile_names: list[str],
-    check_paths: bool,
-    errors: list[str],
-) -> None:
+    *,
+    check_paths: bool = True,
+) -> tuple[list[Profile], list[str]]:
+    """Validate a single config snapshot and return the same profiles that were checked."""
+    errors: list[str] = []
+    resolved = []
+    if not validate_schema(config, errors):
+        return [], errors
     selected = profile_names or [str(config.get("default_profile", "")).strip()]
-    if not selected or not selected[0]:
-        return
-
-    seen: set[str] = set()
-    for profile_name in selected:
-        if profile_name in seen:
-            continue
-        seen.add(profile_name)
+    for profile_name in dict.fromkeys(selected):
         try:
             profile = resolve_profile(config, profile_name, config_path=config_path)
         except ValueError as exc:
             append_error(errors, f"Profile '{profile_name}' failed resolution: {exc}")
             continue
-
+        resolved.append(profile)
         if not check_paths:
             continue
 
@@ -134,21 +132,13 @@ def validate_selected_profiles(
                     load_author_metadata(path)
                 except ValueError as exc:
                     append_error(errors, f"Profile '{profile.name}' {path}: {exc}")
+    return resolved, errors
 
 
 def validate_config(config_path: Path, profile_names: list[str], *, check_paths: bool = True) -> list[str]:
     """Return a list of problems with the config; empty means valid."""
-    errors: list[str] = []
     try:
         config = load_config(config_path)
     except ValueError as exc:
         return [str(exc)]
-    if validate_schema(config, errors):
-        validate_selected_profiles(
-            config=config,
-            config_path=config_path,
-            profile_names=profile_names,
-            check_paths=check_paths,
-            errors=errors,
-        )
-    return errors
+    return validate_profiles(config, config_path, profile_names, check_paths=check_paths)[1]

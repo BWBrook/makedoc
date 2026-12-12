@@ -11,7 +11,7 @@ from pathlib import Path
 from makedoc.build import PANDOC_FROM
 from makedoc.lint import lint_source
 from makedoc.prepare import apply_review_markup
-from makedoc.refs import audit_references, scan_citations
+from makedoc.refs import audit_references, load_bibliography_keys, scan_citations
 from support import needs_pandoc, nodes
 
 
@@ -159,7 +159,7 @@ def test_citation_audit_matches_parsed_unicode_keys(tmp_path: Path) -> None:
     refs.write_text("references: [{id: García2020}, {id: Ångström.2}, {id: 王2021}]\n")
     document = json.loads(subprocess.check_output(["pandoc", "-f", PANDOC_FROM, "-t", "json", source]))
     parsed = [item["citationId"] for cite in nodes(document, "Cite") for item in cite["c"][0]]
-    audit = audit_references(refs, [source])
+    audit = audit_references(load_bibliography_keys(refs), [source])
     assert [hit.key for hit in audit.hits] == parsed
     assert [(hit.key, hit.line) for hit in audit.unknown] == [("Łukasz2020", 3)]
     assert lint_source(source) == []

@@ -6,6 +6,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+from functools import cache
 from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,8 +18,9 @@ from .build import FORMATS, PDF_ENGINE, BuildError, build_profiles
 from .lint import check_sources
 from .manifest import InputFile, profile_inputs
 from .outputs import check_destinations, destinations
-from .profile import Profile, load_config, load_profile, profile_names
-from .validate import validate_config
+from .profile import Profile, load_config, load_profile, profile_names, resolve_profile
+from .refs import load_bibliography_keys
+from .validate import validate_profiles
 
 DEFAULT_CONFIG = "settings/build.yaml"
 REQUIRED_TEX_PACKAGES = (
@@ -118,36 +120,26 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-def _selected_profiles(args: argparse.Namespace) -> tuple[Path, list[Profile]]:
-    config_path = Path(args.config)
-    config = load_config(config_path)
-    names: list[str | None]
-    if getattr(args, "all", False):
-        names = list(profile_names(config))
-    else:
-        names = list(dict.fromkeys(args.profile)) or [None]
-    return config_path, [load_profile(config_path, name) for name in names]
-
-
-def _config_problems(args: argparse.Namespace) -> list[str]:
-    config_path = Path(args.config)
+def _selected_profiles(args: argparse.Namespace, config_path: Path) -> tuple[dict, list[Profile]]:
     config = load_config(config_path)
     names = profile_names(config) if args.all else list(dict.fromkeys(args.profile))
-    return validate_config(config_path, names)
+    if args.command == "show":
+        return config, [resolve_profile(config, name, config_path=config_path) for name in names or [None]]
+    profiles, problems = validate_profiles(config, config_path, names)
+    for problem in problems:
+        print(f"config: {problem}", file=sys.stderr)
+    return config, [] if problems else profiles
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    config = InputFile.capture(Path(args.config).resolve())
-    problems = _config_problems(args)
-    if problems:
-        for problem in problems:
-            print(f"config: {problem}", file=sys.stderr)
+    config_file = InputFile.capture(Path(args.config).absolute())
+    config, profiles = _selected_profiles(args, config_file.path)
+    if not profiles:
         return 1
-    _, profiles = _selected_profiles(args)
     formats = tuple(fmt for fmt in FORMATS if getattr(args, fmt)) or FORMATS
     workdir = Path(args.workdir) if args.workdir else None
     verifying = args.command == "verify"
-    for result in build_profiles(profiles, config, formats, workdir, strict=args.strict,
+    for result in build_profiles(profiles, config_file, config, formats, workdir, strict=args.strict,
                                  verify=verifying, anonymous=args.anonymous):
         profile = result.profile
         for warning in result.warnings:
@@ -161,19 +153,17 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    problems = _config_problems(args)
-    if problems:
-        for problem in problems:
-            print(f"config: {problem}", file=sys.stderr)
+    path = Path(args.config)
+    _, profiles = _selected_profiles(args, path)
+    if not profiles:
         return 1
-
-    path, profiles = _selected_profiles(args)
     check_destinations([path, *(p for profile in profiles for p in profile_inputs(profile)),
                         *(Path(p) for profile in profiles for p in profile.lint_sources)],
                        destinations(profiles, FORMATS))
     failed = False
+    bibliography = cache(load_bibliography_keys)
     for profile in profiles:
-        messages, summary = check_sources(profile)
+        messages, summary = check_sources(profile, bibliography(Path(profile.bibliography)))
         for message in messages:
             print(message, file=sys.stderr)
         failed = failed or bool(messages)
@@ -192,7 +182,7 @@ def cmd_profiles(args: argparse.Namespace) -> int:
 
 
 def cmd_show(args: argparse.Namespace) -> int:
-    _, profiles = _selected_profiles(args)
+    _, profiles = _selected_profiles(args, Path(args.config))
     data = {profile.name: profile.to_dict() for profile in profiles}
     print(yaml.safe_dump(data, sort_keys=False).strip())
     return 0

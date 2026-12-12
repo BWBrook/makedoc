@@ -40,6 +40,11 @@ def test_verified_anonymous_submission_records_actual_links_and_hashes(tmp_path:
 @needs_pdf
 @pytest.mark.parametrize("header,field", [
     ("author-meta: Synthetic Name", "author-meta"),
+    ("short-author: Synthetic Name", "short-author"),
+    ("author-affiliation: Synthetic Name", "author-affiliation"),
+    ("running-author: Synthetic Name", "running-author"),
+    ("author-note: Synthetic Name", "author-note"),
+    ("pdfauthor: Synthetic Name", "pdfauthor"),
     ("author:\n  - name: Synthetic Name", "author"),
     ("custom:\n  affiliation: Synthetic Name", "affiliation"),
     ("title: 'Correspondence to person@example.org'", "title"),
@@ -60,6 +65,30 @@ def test_anonymous_rejects_profile_authors(tmp_path: Path, capsys) -> None:
     manuscript(tmp_path, "# Report", author_metadata=str(TESTBED / "manuscript/authors.yaml"))
     assert main(["verify", "-c", str(tmp_path / "build.yaml"), "--anonymous"]) == 1
     assert "remove author_metadata" in capsys.readouterr().err
+
+
+@needs_pdf
+def test_anonymous_title_image_ignores_only_the_generated_destination(tmp_path: Path, capsys) -> None:
+    paper = tmp_path / "Users/study"
+    paper.mkdir(parents=True)
+    (paper / "logo.png").write_bytes(FIG.read_bytes())
+    config = paper / "build.yaml"
+    command = ["verify", "-c", str(config), "--anonymous"]
+    source = '---\ntitle: "Survey ![Site](logo.png)"\n---\n\n# Survey\n\nText.'
+    manuscript(paper, source)
+    assert main(command) == 0
+    (paper / "main.md").write_text(source.replace("Site", "person@example.org"))
+    assert main(command) == 1
+    assert "source metadata field 'title'" in capsys.readouterr().err
+
+
+def test_anonymous_rejects_a_short_author_in_word_custom_properties(tmp_path: Path) -> None:
+    path = tmp_path / "paper.docx"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("docProps/custom.xml", '<Properties><property name="authors-short">'
+                         '<string>Synthetic Name</string></property></Properties>')
+    with pytest.raises(ValueError, match="custom.xml field 'authors-short'"):
+        verify_outputs({path: path}, anonymous=True)
 
 
 @needs_pdf

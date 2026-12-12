@@ -133,14 +133,15 @@ def lint_sources(sources: list[Path]) -> list[LintError]:
     return errors
 
 
-def check_sources(profile: Profile, parsed_keys: set[str] | None = None) -> tuple[list[str], str]:
+def check_sources(profile: Profile, bibliography_keys: set[str],
+                  parsed_keys: set[str] | None = None) -> tuple[list[str], str]:
     """Use Pandoc's actual citations when available and the scanner for source locations."""
     sources = [Path(item) for item in profile.manuscript_sources]
     linted = [Path(item) for item in profile.lint_sources]
     errors = lint_sources(linted)
     errors.extend(lint_tables([item for item in sources if item not in linted]))
     messages = [f"{e.source}:{e.line}: {e.message}" for e in errors]
-    audit = audit_references(Path(profile.bibliography), sources)
+    audit = audit_references(bibliography_keys, sources)
     cited = parsed_keys if parsed_keys is not None else audit.cited
     unknown = cited - audit.bibliography_keys
     located = set()

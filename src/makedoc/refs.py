@@ -74,8 +74,7 @@ class RefsAudit:
         return sorted(self.bibliography_keys - self.cited)
 
 
-def audit_references(bibliography: Path, sources: list[Path]) -> RefsAudit:
-    keys = load_bibliography_keys(bibliography)
+def audit_references(keys: set[str], sources: list[Path]) -> RefsAudit:
     hits: list[CitationHit] = []
     for source in sources:
         hits.extend(scan_citations(source))

@@ -177,7 +177,7 @@ profiles:
 
 `common` carries the YAML anchor. A profile may override a merged default once. Duplicate explicit YAML keys and unknown profile keys fail validation. Use finite positive margins that leave room for the text.
 
-Select profiles with `-p NAME` (repeatable) or `--all`. With neither, `default_profile` is used.
+Select profiles with `-p NAME` (repeatable) or `--all`. With neither, `default_profile` is used. Build related profiles together so the command can share the parsed config, bibliography keys, file hashes and tool versions. Inputs are rechecked before installation. Nothing is cached across builds.
 
 `line_numbering: section` restarts at level-one headings in both formats. The historical spacing presets `single`, `1.1`, `1.25`, `1.5` and `2` request PDF spreads of 1, 1.05, 1.125, 1.25 and 2 respectively. Word uses the literal multipliers. Confirm the journal's requirement before selecting a preset.
 
@@ -220,6 +220,10 @@ Use `--strict` to reject warnings. The build stages all selected profiles. A ren
 For submission, use `makedoc verify -p NAME`. It lints the sources, checks the citation keys Pandoc actually parsed, strictly builds both files, checks PDF destinations and DOCX bookmarks, embedded media and drawing dimensions, and checks the final hashes against the manifest. External links are outside this check. For blind review, omit `author_metadata` and add `--anonymous` to reject identifying fields in the sources and in PDF information, XMP and DOCX properties. Remove the reported values at source. This command performs no redaction.
 
 Inspect both files, including figures, acknowledgements and self-identifying text. DOCX fitting reserves estimated space above or below each drawing for its caption. Long captions can still split. In the PDF, horizontal or vertical overflow greater than 1 pt triggers a warning. Use `--workdir DIR` to inspect the affected passage in `DIR/latex/input.log`. The line numbers there refer to generated TeX.
+
+If a blinded submission fails, look for short and running author names, affiliations and author notes in Markdown metadata as well as the main author field. A relative title image can stay in the manuscript. Its resolved file path is internal to the build.
+
+Pandoc may run XeLaTeX more than once. makedoc requests another PDF build for pagewise numbering, missing auxiliary files or unresolved TeX references and layout. If that second call still reports a problem, fix the reference or inspect the log. Repeating the command starts with a fresh work directory. Re-export a PNG named in a header error before rebuilding.
 
 ## 6. Reproducibility
 

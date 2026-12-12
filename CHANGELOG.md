@@ -18,6 +18,13 @@
 - Scale DOCX drawings in both dimensions, reserve caption space and bind the correct image and caption in either order. Start line numbering at 1 and restart at level-one headings in section mode. Document the existing PDF and Word spacing multipliers.
 - Rank CSL matches across local and remote sources. Show style IDs, require `--style-id` for weak or ambiguous results, honour `--force` and validate downloads before replacement. Record local independent parents and warn on remote ones. See [migration notes](MIGRATING.md).
 
+### Build efficiency
+
+- Parse the config once per command. Reuse validated profiles, tool versions, shared bibliography keys, local CSL parent lookups and input hashes within a build. Recheck each distinct input before installing the batch.
+- Index images and citations together, prepare DOCX image replacements without retaining every parsed manuscript in memory, and read only 26 bytes for the PNG header check. Invalid or truncated headers now name the image.
+- Skip the second Pandoc PDF call when TeX has settled. Retain it for pagewise line numbering, missing auxiliary data and rerun signals. Preserve unrelated warnings and report unresolved rerun requests. Add a regression where a page reference silently changes line wrapping.
+- During metadata inspection, recognise short and running authors, author notes, affiliations and PDF author aliases. Skip generated image destinations while still checking the authored image text and file properties.
+
 ## 2.0.1 (2026-11-20)
 
 ### Fixed
