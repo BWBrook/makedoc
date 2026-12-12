@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verify local link destinations against the planned identifiers, Word bookmarks and TeX label map. Reject links swapped between otherwise valid targets.
+
 - Fingerprint selected CSL records, style and local parents in resolved checks and verification. Honour `nocite` selections and flag shared DOI values for inspection.
 
 - Warn on visible review tokens with expansion off and on raw body content absent from a requested format. Resolved and strict builds reject these differences. A deliberately enabled review build records the affected lines.

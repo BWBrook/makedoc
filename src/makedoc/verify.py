@@ -13,6 +13,8 @@ from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from .docx import EMU_PER_TWIP, R_NS, STANDARD_NAMESPACES as NS, W_NS
+from .evidence import Evidence
+from .links import pdf_links, word_links
 from .manifest import sha256_file
 from .profile import Profile
 from .report import Problem
@@ -89,7 +91,8 @@ def _page_geometry(page, number: int, paper: str) -> None:
             )
 
 
-def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_only: bool = False) -> dict[str, int]:
+def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_only: bool = False,
+         evidence: Evidence | None = None) -> dict[str, int]:
     from pypdf import PdfReader
 
     with path.open("rb") as stream:
@@ -117,7 +120,7 @@ def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_o
 
         names = pdf.named_destinations
         page_refs = {page.indirect_reference for page in pdf.pages}
-        links = 0
+        links = []
         for number, page in enumerate(pdf.pages, 1):
             for ref in page.annotations or ():
                 link = ref.get_object()
@@ -137,8 +140,11 @@ def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_o
                     valid = index is not None and 0 <= index < len(pdf.pages)
                 if not valid:
                     raise ValueError(f"PDF page {number}: unresolved internal link to {dest!r}.")
-                links += 1
-        return {"pages": len(pdf.pages), "internal_links": links}
+                links.append((number, "" if isinstance(dest, list) else str(dest).removeprefix("/")))
+        if evidence:
+            pdf_links(evidence, links, {key: index + 1 for key, target in names.items()
+                                        if (index := pdf.get_destination_page_number(target)) is not None})
+        return {"pages": len(pdf.pages), "internal_links": len(links)}
 
 
 def _check_drawings(document: ET.Element) -> int:
@@ -166,7 +172,7 @@ def _check_drawings(document: ET.Element) -> int:
     return len(drawings)
 
 
-def _docx(path: Path, anonymous: bool) -> dict[str, int]:
+def _docx(path: Path, anonymous: bool, evidence: Evidence | None = None) -> dict[str, int]:
     with ZipFile(path) as archive:
         if damaged := archive.testzip():
             raise ValueError(f"Damaged DOCX part: {damaged}.")
@@ -178,10 +184,13 @@ def _docx(path: Path, anonymous: bool) -> dict[str, int]:
         bookmarks: Counter[str] = Counter()
         anchors = []
         document = None
+        stories = {}
         for part in archive.namelist():
             if not part.startswith("word/") or not part.endswith(".xml"):
                 continue
             root = ET.fromstring(archive.read(part))
+            if part in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
+                stories[part] = root
             if part == "word/document.xml":
                 document = root
             bookmarks.update(el.attrib[f"{{{W_NS}}}name"] for el in root.findall(".//w:bookmarkStart", NS))
@@ -201,11 +210,13 @@ def _docx(path: Path, anonymous: bool) -> dict[str, int]:
         for anchor in anchors:
             if bookmarks[anchor] != 1:
                 raise ValueError(f"DOCX internal link to {anchor!r} has {bookmarks[anchor]} matching bookmarks.")
+        if evidence:
+            word_links(evidence, stories)
         return {"drawings": _check_drawings(document), "internal_links": len(anchors)}
 
 
 def verify_outputs(outputs: dict[Path, Path], anonymous: bool, profile: Profile | None = None,
-                   *, pages_only: bool = False) -> dict:
+                   *, pages_only: bool = False, evidence: Evidence | None = None) -> dict:
     from pypdf.errors import PyPdfError
 
     results = {"anonymous": anonymous}
@@ -213,11 +224,14 @@ def verify_outputs(outputs: dict[Path, Path], anonymous: bool, profile: Profile 
         fmt = target.suffix[1:]
         try:
             if fmt == "pdf":
-                results[fmt] = _pdf(staged, anonymous, profile, pages_only=pages_only)
+                results[fmt] = _pdf(staged, anonymous, profile, pages_only=pages_only, evidence=evidence)
             elif not pages_only:
-                results[fmt] = _docx(staged, anonymous)
+                results[fmt] = _docx(staged, anonymous, evidence)
         except (BadZipFile, ET.ParseError, PyPdfError, LookupError, TypeError, AttributeError, ValueError) as exc:
             raise ValueError(f"Verification failed for {target.name}: {exc}") from exc
+    if evidence:
+        evidence.require_preservation()
+        results["observations"] = evidence.observations
     return results
 
 

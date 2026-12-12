@@ -229,6 +229,10 @@ The scanner checks for visible review notation before expansion, skipping code a
 
 Resolved checks and verification record the selected CSL records by key and SHA-256, including `nocite` and `@*`. A separate list fingerprints the local style followed by any local parents. An empty list means Pandoc’s default. Records with the same normalised DOI appear together for inspection. Record identity is independent of whether the style prints a bibliography. Makedoc does no external DOI lookup.
 
+### Where links really go
+
+`verify` checks local Word links against the bookmarks in the finished package and compares PDF annotations with TeX’s final label map. A link to the wrong numbered object fails. Wrapped or reordered annotations can be ambiguous. The manifest lists the evidence under `verification.observations` and summarises it under `measurements.coverage`. A page number for a confirmed PDF link points to the destination.
+
 ## Development
 
 ```bash

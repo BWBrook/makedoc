@@ -21,6 +21,7 @@ from .artwork import check_artwork
 from .budgets import section_checks
 from .csl import independent_parent
 from .docx import normalize_docx
+from .evidence import Evidence
 from .inventory import Inventory, large_table_cells
 from .layout import render_layout
 from .lint import check_sources, lint_tables
@@ -690,7 +691,10 @@ def build_profiles(
                     if job.table_reviews:
                         measurements["table_reviews"] = job.table_reviews
                     if verify or (profile.limits.max_pdf_pages and "pdf" in formats):
-                        checks = verify_outputs(staged, anonymous, profile, pages_only=not verify)
+                        evidence = Evidence(job.inventory, job.work / "latex/input.aux") if verify else None
+                        checks = verify_outputs(staged, anonymous, profile, pages_only=not verify, evidence=evidence)
+                        if evidence:
+                            measurements["coverage"] = evidence.summary()
                         measurements["pdf_pages"] = checks["pdf"]["pages"]
                     elif profile.limits.max_pdf_pages:
                         measurements["pdf_pages"] = None

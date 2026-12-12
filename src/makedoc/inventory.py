@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -121,12 +121,12 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
             add("image", inline_text(caption), id=attr[0] or owner, path=path,
                 unlabelled=inline_text(caption, unlabelled=True),
                 alt=attrs.get("fig-alt", ""), width=attrs.get("width", ""), context=context)
-            visit(caption, context="caption")
+            visit(caption, context="description")
             return
         elif kind == "Link":
-            add("link", inline_text(c[1]), target=c[2][0], classes=c[0][1], attrs=dict(c[0][2]))
+            add("link", inline_text(c[1]), target=c[2][0], classes=c[0][1], attrs=dict(c[0][2]), context=context)
         elif kind == "Math":
-            add("math", c[1], display=c[0]["t"] == "DisplayMath", id=owner)
+            add("math", c[1], display=c[0]["t"] == "DisplayMath", id=owner, context=context)
         elif kind == "CodeBlock":
             add("code", c[1])
         elif kind in ("RawBlock", "RawInline"):
@@ -186,7 +186,23 @@ class Inventory:
 
     def observe_plan(self, document: dict) -> None:
         blocks = document["blocks"]
+        previous = {(item["block"], item["kind"]): item for item in self.planned
+                    if item["kind"] in ("paragraph", "heading") and item.get("source")}
         self.planned = _observations(blocks, [0] * len(blocks))
+        # Keep a source ordinal for a passage even when layout moves it. Imported
+        # labels are filled in a second pass, without changing the containing block.
+        def identity(item):
+            return item["kind"], item.get("target", item.get("path", item.get("unlabelled", item["text"])))
+
+        originals = defaultdict(deque)
+        for src in self.items:
+            originals[identity(src)].append(src)
+        for index, item in enumerate(self.planned, 1):
+            item["plan"] = index
+            matches = originals[identity(item)]
+            source = matches.popleft() if matches else previous.get((item["block"], item["kind"]))
+            if source:
+                item.update(source=source["source"], origin_block=source.get("origin_block", source["block"]))
 
     def check_arrangement(self, document: dict) -> None:
         """Require every original occurrence even when a deletion leaves no dangling link."""
