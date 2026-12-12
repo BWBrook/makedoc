@@ -690,11 +690,9 @@ def build_profiles(
                     measurements = report.measurements.setdefault(profile.name, {})
                     if job.table_reviews:
                         measurements["table_reviews"] = job.table_reviews
+                    evidence = Evidence(job.inventory, job.work / "latex/input.aux") if verify else None
                     if verify or (profile.limits.max_pdf_pages and "pdf" in formats):
-                        evidence = Evidence(job.inventory, job.work / "latex/input.aux") if verify else None
                         checks = verify_outputs(staged, anonymous, profile, pages_only=not verify, evidence=evidence)
-                        if evidence:
-                            measurements["coverage"] = evidence.summary()
                         measurements["pdf_pages"] = checks["pdf"]["pages"]
                     elif profile.limits.max_pdf_pages:
                         measurements["pdf_pages"] = None
@@ -704,6 +702,9 @@ def build_profiles(
                                                 required=profile.limits.require_figure_alt)
                         if artwork:
                             measurements["artwork"] = artwork
+                    if evidence:
+                        evidence.record_drawings(artwork)
+                        measurements["coverage"] = evidence.summary()
                     write_manifest(manifest, profile, provenance, job.inputs, staged, job.warnings,
                                    checks if verify else None, measurements)
                     outputs.update(staged)

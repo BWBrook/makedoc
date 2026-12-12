@@ -17,6 +17,7 @@ class Evidence:
     inventory: Inventory
     aux: Path
     observations: list[dict] = field(default_factory=list)
+    placements: dict[int, dict] = field(default_factory=dict)
 
     def add(self, fmt: str, item: dict, state: str, reason: str, *, kind: str = "",
             page: int | None = None, target: str = "", code: str = "CONTENT_MISMATCH") -> None:
@@ -30,6 +31,15 @@ class Evidence:
         if state == "contradicted":
             detail["code"] = code
         self.observations.append(detail)
+
+    def record_drawings(self, artwork: list[dict]) -> None:
+        for use in artwork:
+            if metrics := self.placements.get(use["plan"]):
+                use["pdf"] = metrics
+            item = self.inventory.planned[use["plan"] - 1]
+            reason = ("Embedded bytes and requested description checked." if use["docx"] == "confirmed"
+                      else "Check the drawing and its description.")
+            self.add("docx", item, use["docx"], reason)
 
     def summary(self) -> dict:
         result = {}

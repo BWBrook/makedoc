@@ -206,6 +206,8 @@ class Inventory:
         # Keep a source ordinal for a passage even when layout moves it. Imported
         # labels are filled in a second pass, without changing the containing block.
         def identity(item):
+            if item["kind"] == "image":
+                return "image", item["path"], item["unlabelled"], item["alt"], item["width"]
             return item["kind"], item.get("target", item.get("path", item.get("unlabelled", item["text"])))
 
         originals = defaultdict(deque)
@@ -222,7 +224,7 @@ class Inventory:
             if item["kind"] == "paragraph" and item["text"] in captions:
                 source = captions[item["text"]]
                 item["id"] = source["id"]
-            if item["kind"] == "table" and source:
+            if item["kind"] in ("image", "table") and source:
                 item["id"] = source["id"]
             if item["kind"] == "paragraph" and item.get("id") in figures and not source:
                 source = next((i for i in self.items if i["kind"] == "image" and i["id"] == item["id"]), None)

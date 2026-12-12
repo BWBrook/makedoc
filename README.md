@@ -241,6 +241,10 @@ Verification reads the final DOCX after layout. It joins split runs in reading o
 
 When available, `pdftotext` locates words and their positions. Makedoc recognises ligatures and line-end hyphenation. It checks for changed numbers in otherwise identical wording and for vanished text between two distinct neighbours. Ambiguous text, visual maths, complex tables and page breaks still need a reader. If positioned text is unavailable, the basic PDF reader can supply some matches. Missing evidence stays explicit.
 
+### Artwork evidence
+
+A PNG used twice can appear just once in the PDF’s internal resources. Makedoc counts drawing operations, matches comparable raster bytes and masks, and reports the PDF page, millimetres and effective dpi under `measurements.artwork[].pdf`. It flags suspected caption separation. Inspect vector art, re-encoded or very large images and uncertain positions yourself. Successful matching does not assess the scientific content.
+
 ## Development
 
 ```bash

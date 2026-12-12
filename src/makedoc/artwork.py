@@ -103,7 +103,7 @@ def check_artwork(docx: Path | None, inventory: Inventory, hashes: dict[Path, st
             expected = previews.get(media) or hashes.get(path)
             if expected and path not in sizes:
                 sizes[path] = dimensions(path)
-            record = {"id": identifier, "use": number, "story": "notes" if note else "body",
+            record = {"id": identifier, "use": number, "plan": item["plan"], "story": "notes" if note else "body",
                       "source_sha256": hashes.get(path), "requested_width": item["width"],
                       "description": bool(item["alt"].strip()), **sizes.get(path, {})}
             results.append(record)

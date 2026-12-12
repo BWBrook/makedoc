@@ -223,3 +223,38 @@ def test_text_extraction_is_optional_and_may_be_inconclusive(tmp_path, control, 
     results = verify_outputs({path: path}, False, evidence=Evidence(inventory, aux))
     paragraphs = [o for o in results["observations"] if o["kind"] == "paragraph"]
     assert paragraphs and all(o["status"] == "not_run" for o in paragraphs)
+
+
+@needs_pdf
+@pytest.mark.parametrize("repeat", [True, False])
+def test_pdf_checks_drawing_operations_not_just_the_resource_dictionary(tmp_path, repeat):
+    from support import TESTBED
+    north = TESTBED / "study/rain.png"
+    south = north if repeat else TESTBED / "study/coverage.png"
+    profile = manuscript(tmp_path, f'# Study\n\n![One.]({north}){{#fig-one width=32%}}\n\n'
+                         f'![Two.]({south}){{#fig-two width=32%}}', figures={"placement": "in_place"})
+    work = tmp_path / "work"
+    path, = build.build_profile(profile, tmp_path / "build.yaml", ("pdf",), work).outputs
+    document, inventory, _ = build._parse(profile, tmp_path, inspect=True)
+    inventory.check_arrangement(document)
+    aux = work / "latex/input.aux"
+    control = Evidence(inventory, aux)
+    verify_outputs({path: path}, False, profile, evidence=control)
+    assert len(control.placements) == 2
+    for facts in control.placements.values():
+        assert facts["placed_dpi"][0] == pytest.approx(1980 * 25.4 / facts["placed_mm"][0], rel=0.001)
+    writer = PdfWriter(clone_from=BytesIO(path.read_bytes()))
+    page = writer.pages[0]
+    contents = page.get_contents()
+    ops = contents.operations
+    first, second = [n for n, (_, op) in enumerate(ops) if op == b"Do"]
+    if repeat:
+        del ops[second]
+    else:
+        ops[first], ops[second] = ops[second], ops[first]
+    contents.operations = ops
+    page.replace_contents(contents)
+    writer.write(path)
+    assert verify_outputs({path: path}, False)["pdf"]["pages"] == 1
+    with pytest.raises(ValueError, match="PDF #fig-one"):
+        verify_outputs({path: path}, False, profile, evidence=Evidence(inventory, aux))

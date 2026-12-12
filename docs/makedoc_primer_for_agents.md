@@ -313,6 +313,8 @@ Review `verification.observations` in the private manifest. A confirmed Word pas
 
 Use the PDF page attached to a unique match. Treat `needs_inspection` as a question for a reader and `not_run` as missing evidence. A changed number in unique surrounding text can stop verification. Do not infer meaning from a matched digit.
 
+Read the per-format coverage after verification. For PDF artwork inspect vector graphics, uncertain matches and suspected orphan captions. A matched raster establishes the recorded image data at a drawing operation. Look for cropping, overlays and unreadable labels yourself.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

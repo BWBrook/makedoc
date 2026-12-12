@@ -170,6 +170,9 @@ def cmd_build(args: argparse.Namespace) -> int:
             status = str(count) if count is not None else "not measured (DOCX only)"
             print(f"[{profile.name}] PDF pages: {status}, maximum {limit}")
         if verifying:
+            for fmt, counts in result.measurements["coverage"].items():
+                print(f"[{profile.name}] {fmt.upper()} observations  {counts['confirmed']} confirmed, "
+                      f"{counts['needs_inspection']} to inspect, {counts['not_run']} not run")
             extra = " and anonymous metadata" if args.anonymous else ""
             print(f"[{profile.name}] verified sources, PDF, DOCX, links, SHA-256{extra}")
     return 0

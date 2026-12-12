@@ -144,7 +144,10 @@ def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_o
                     raise ValueError(f"PDF page {number}: unresolved internal link to {dest!r}.")
                 links.append((number, "" if isinstance(dest, list) else str(dest).removeprefix("/")))
         if evidence:
+            from .pdfart import pdf_artwork
+
             pdf_content(evidence, path, pdf, profile)
+            pdf_artwork(evidence, pdf, separate_captions=bool(profile and profile.figures.placement == "captions_page"))
             pdf_links(evidence, links, {key: index + 1 for key, target in names.items()
                                         if (index := pdf.get_destination_page_number(target)) is not None})
         return {"pages": len(pdf.pages), "internal_links": len(links)}

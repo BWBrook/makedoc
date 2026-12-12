@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check painted PDF image uses and match comparable raster pixels. Record placed size, effective resolution and page. Summarise verification evidence per format.
+
 - Compare distinct PDF passages, signed values and native table rows with the planned text. Report uncertain matches and page breaks separately from contradictions.
 
 - Check actual Word paragraphs, headings, notes, captions, native table cells, maths and title properties during verification. Stop before publication on a contradicted passage.
