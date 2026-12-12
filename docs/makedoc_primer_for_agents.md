@@ -299,6 +299,8 @@ For an equation, wrap a single `$$ ... $$` display in a top-level `::: {#eq-loss
 
 Use `title-meta` for a file title without an extra printed title. Mark a genuine subtitle after the leading title heading with `## A field survey {.subtitle}`. Check the title and author order on the page and in the file properties.
 
+Use `fig-alt="…"` on the image to describe the visual evidence. With `limits.require_figure_alt: true` every manuscript image needs one. Review `measurements.artwork` for placed sizes and resolution in Word. `preview_dpi` measures the Word raster made from a PDF. Check the original artwork separately.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

@@ -5,6 +5,7 @@ common: &base
   line_numbering: none
   references_new_page: false
   figures: {placement: in_place}
+  limits: {require_figure_alt: true}
   output_dir: ../build/study
 
 profiles:
@@ -13,7 +14,7 @@ profiles:
     manuscript_sources: [../study/article.md]
     author_metadata: ../manuscript/authors.yaml
     imports: {supplement: si}
-    limits: {max_abstract_words: 100, required_sections: [abstract, availability]}
+    limits: {require_figure_alt: true, max_abstract_words: 100, required_sections: [abstract, availability]}
     output_stem: rainfall
   blind:
     <<: *article
@@ -26,5 +27,5 @@ profiles:
   brief:
     <<: *base
     manuscript_sources: [../study/brief.md]
-    limits: {max_pdf_pages: 2}
+    limits: {require_figure_alt: true, max_pdf_pages: 2}
     output_stem: brief

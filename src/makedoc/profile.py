@@ -76,10 +76,11 @@ class Limits:
     max_pdf_pages: int | None = None
     max_abstract_words: int | None = None
     required_sections: tuple[str, ...] = ()
+    require_figure_alt: bool = False
 
     @property
     def inspect_source(self) -> bool:
-        return bool(self.max_abstract_words or self.required_sections)
+        return bool(self.max_abstract_words or self.required_sections or self.require_figure_alt)
 
 
 def _resolve_limits(raw: dict[str, Any]) -> Limits:
@@ -94,8 +95,10 @@ def _resolve_limits(raw: dict[str, Any]) -> Limits:
             or not all(isinstance(s, str) and re.fullmatch(r"[^\s#]+", s) for s in sections)
             or len(set(sections)) != len(sections)):
         raise ValueError("limits.required_sections must be a list of unique heading IDs without #.")
+    if "require_figure_alt" in limits and type(limits["require_figure_alt"]) is not bool:
+        raise ValueError("limits.require_figure_alt must be true or false.")
     return Limits(max_pdf_pages=limits.get("max_pdf_pages"), max_abstract_words=limits.get("max_abstract_words"),
-                  required_sections=tuple(sections))
+                  required_sections=tuple(sections), require_figure_alt=limits.get("require_figure_alt", False))
 
 
 @dataclass(frozen=True)
@@ -149,7 +152,7 @@ class Profile:
             "figures": self.figures.to_dict(),
             "review_markup": self.review_markup.to_dict(),
             "fonts": dict(self.fonts),
-            "limits": {k: v for k, v in asdict(self.limits).items() if v is not None and v != ()},
+            "limits": {k: v for k, v in asdict(self.limits).items() if v is not None and v is not False and v != ()},
             "imports": dict(self.imports),
         }
 

@@ -25,6 +25,13 @@ def section_checks(profile: Profile, inventory: Inventory, measurements: dict) -
     if "abstract" not in required and len(headings.get("abstract", ())) == 1:
         required.append("abstract")
     findings = []
+    if limits.require_figure_alt:
+        for n, item in enumerate((i for i in items if i["kind"] == "image"), 1):
+            if not item["alt"].strip():
+                label = f"#{item['id']}" if item["id"] else f"Image {n}"
+                findings.append(Finding("FIGURE_ALT_MISSING", f"{label} needs an explicit description.",
+                                        "resolve", profile.name, source=profile.manuscript_sources[item["source"] - 1],
+                                        remedy='Add fig-alt="..." to the image attributes.'))
     for section in required:
         positions = headings.get(section, [])
         if len(positions) != 1:

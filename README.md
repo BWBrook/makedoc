@@ -209,6 +209,12 @@ For an equation use a top-level `::: {#eq-loss .numbered}` div containing exactl
 
 The title property in both formats uses `title-meta` when provided. Otherwise it uses the authored `title` or the first block if it is a level-one heading. Supply `subtitle` in metadata, or mark an immediately following level-two heading with `{.subtitle}`. An ordinary `## Abstract` starts a section. Inferred properties add no title to the page.
 
+### A description for each graphic
+
+Write `![](rain.pdf){#fig-summary width=80% fig-alt="Rain averaged 82 mm in the north and 53 mm in the south."}`. With `figures.placement: in_place` this has no printed caption or number. A caption between the brackets remains distinct from the description. Each use of a file can have a different description.
+
+Set `limits: {require_figure_alt: true}` to require a description for each manuscript image. A DOCX build with the rule checks each drawing, as does `verify`. The private manifest records requested width, placed millimetres and effective dpi along both axes when measurable. A PDF source has page dimensions. Only its Word preview has a pixel count. Check the placed size, as Pandoc versions can size small images differently. None of this establishes PDF tagging or accessibility.
+
 ## Development
 
 ```bash

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Carry `fig-alt` through to Word, including unnumbered and repeated graphics. Check embedded bytes, descriptions and placed resolution per use. Add `limits.require_figure_alt` and Pillow for image measurements.
+
 - Use the same plain title property for PDF and DOCX. An ordinary second-level heading no longer becomes a subtitle.
 
 - Add a separate four-profile synthetic study to exercise a shared article, blind copy, supplement and two-page brief.

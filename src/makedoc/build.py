@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
+from .artwork import check_artwork
 from .budgets import section_checks
 from .csl import independent_parent
 from .docx import normalize_docx
@@ -310,7 +311,8 @@ def _build_docx(profile: Profile, rasters: dict[Path, Path], work: Path) -> tupl
         for source in rasters:
             warn(f"pdftoppm (Poppler) is not installed, so {source.name} stays a PDF image, which Word "
                  "cannot display. Install Poppler or supply a PNG.")
-    warnings = _run_pandoc(_common_args(profile, resolved) + ["-o", str(staged)], "DOCX")
+    args = _common_args(profile, resolved)
+    warnings = _run_pandoc([*args, f"--lua-filter={FILTERS / 'docx.lua'}", "-o", str(staged)], "DOCX")
     return staged, warnings
 
 
@@ -659,6 +661,12 @@ def build_profiles(
                         measurements["pdf_pages"] = checks["pdf"]["pages"]
                     elif profile.limits.max_pdf_pages:
                         measurements["pdf_pages"] = None
+                    if verify or profile.limits.require_figure_alt:
+                        artwork = check_artwork(staged.get(Path(profile.docx_out)), job.inventory,
+                                                {i.path: i.record["sha256"] for i in job.inputs}, job.rasters,
+                                                required=profile.limits.require_figure_alt)
+                        if artwork:
+                            measurements["artwork"] = artwork
                     write_manifest(manifest, profile, provenance, job.inputs, staged, job.warnings,
                                    checks if verify else None, measurements)
                     outputs.update(staged)

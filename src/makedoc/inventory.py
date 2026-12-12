@@ -173,7 +173,7 @@ class Inventory:
             for item in items:
                 kind = item["kind"]
                 if kind == "image":
-                    yield kind, item["path"]
+                    yield kind, json.dumps([item["path"], item["alt"]], ensure_ascii=False)
                 elif kind == "link":
                     yield kind, item["target"]
                 elif kind in ("citation", "heading", "math", "code", "note", "table", "paragraph"):
