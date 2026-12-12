@@ -197,6 +197,8 @@ Give each figure a stable ID. `[](#fig-map){.xref}` prints the current linked la
 
 For a separate supplement, set `imports: {supplement: si}` on the article profile. Then `[](#fig-sites-s1){.xref from=supplement}` prints “Fig. S1” as text. The alias names another profile in the same config. Each document has its own local numbering, so reciprocal imports work. Even a main-only build indexes the imported sources, checks their hashes and records the references in the manifest. Only selected outputs are written.
 
+Put one captioned native table inside a top-level fenced div opening with `::: {#tbl-sites .numbered}` and closing with `:::` on its own line. `[](#tbl-sites){.xref}` prints “Table 1”. Tables have a separate counter. Both formats retain native cells. Keep the caption inside the div.
+
 ## Development
 
 ```bash

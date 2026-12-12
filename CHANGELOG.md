@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support explicitly numbered native tables with linked references and a shared caption in both formats. Reject nested, ambiguous or incomplete numbered wrappers.
+
 - Resolve `imports` across related profiles, including reciprocal references. Keep external labels as plain text and record the dependency hashes. Reserve the `makedoc-imports` metadata key.
 
 - Generate local figure references from empty `.xref` and `.number` links. Preserve manual references and the citation namespace. Reject missing, ambiguous or unnumbered automatic targets.

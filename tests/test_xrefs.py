@@ -68,3 +68,49 @@ def test_automatic_numbers_reach_both_outputs_and_the_correct_targets(tmp_path):
     destinations = [a.get_object().get("/A", {}).get("/D") or a.get_object().get("/Dest")
                     for a in reader.pages[0].annotations]
     assert [reader.get_destination_page_number(reader.named_destinations[d]) for d in destinations] == [2, 1]
+
+
+
+def numbered_table(identifier, caption):
+    return f"""::: {{#{identifier} .numbered}}
+
+| Place | Count |
+|-------|------:|
+| North |    20 |
+| South |    22 |
+
+: {caption}
+
+:::"""
+
+
+@needs_pdf
+@needs_poppler
+def test_numbered_tables_retain_native_cells_and_only_one_caption(tmp_path):
+    manuscript(tmp_path, "\n\n".join([
+        "# Study", "See [](#tbl-summer){.xref} and Table [](#tbl-winter){.number}.",
+        numbered_table("tbl-winter", "Sites in winter."), numbered_table("tbl-summer", "Sites in summer."),
+    ]))
+    assert main(["verify", "-c", str(tmp_path / "build.yaml")]) == 0
+    with ZipFile(tmp_path / "out/p.docx") as archive:
+        root = ET.fromstring(archive.read("word/document.xml"))
+    assert len(root.findall(".//w:tbl", W_NS)) == 2
+    assert len(root.findall(".//w:tc", W_NS)) == 12
+    for content in ["".join(root.itertext()), squash(pdf_text(tmp_path / "out/p.pdf"))]:
+        assert "See Table 2 and Table 1." in content
+        for number, season in [(1, "winter"), (2, "summer")]:
+            assert content.count(f"Table {number}. Sites in {season}.") == 1
+        assert content.count("North") == 2
+
+
+@needs_pandoc
+@pytest.mark.parametrize("wrong", [
+    "::: {#tbl-sites .numbered}\n\nWords only.\n\n:::",
+    numbered_table("tbl-sites", "No caption.").replace(": No caption.", ""),
+    numbered_table("tbl-mixed", "Counts.").replace("Counts.", "Counts.\n\nExtra paragraph."),
+    numbered_table("tbl-dupe", "A.") + "\n\n" + numbered_table("tbl-dupe", "B."),
+    ":::: {#outer}\n\n" + numbered_table("tbl-sites", "Nested.") + "\n\n::::",
+])
+def test_malformed_table_wrappers_fail(tmp_path, wrong):
+    with pytest.raises(BuildError, match="table|numbered|top level"):
+        resolve(manuscript(tmp_path, wrong))

@@ -291,6 +291,8 @@ Prefer `[](#fig-map){.xref}` for a full label or `Fig. [](#fig-map){.number}a` f
 
 To refer to another document, declare `imports: {supplement: si}` on the referring profile and use `[](#fig-sites-s1){.xref from=supplement}`. The destination has to exist in profile `si`. It is printed as text. Select both profiles for a joint delivery.
 
+For a numbered table wrap one captioned Markdown table in a top-level `::: {#tbl-sites .numbered}` div. Close it with `:::`. Refer to it with `[](#tbl-sites){.xref}`.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

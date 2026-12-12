@@ -12,6 +12,7 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 
 | Previously accepted | Required correction |
 | --- | --- |
+| A div with class `.numbered` used only for styling | Rename the styling class to `.study-item`. Use `.numbered` only on a supported top-level object. |
 | Personal `reference.docx` or `templates/default.latex` in Pandoc’s data directory | Set supported options explicitly in the profile, for example `fonts: {main: Charter}` for PDF or `line_spacing: 1.5`. Add deliberate PDF preamble settings in `header-includes`. Stay on the old pin if a required custom template has no equivalent. |
 | `![Sites](sites.pdf){#fig-map}` where the file has two pages | Export one intentional composite, or write `![North](north.pdf){#fig-north}` and `![South](south.pdf){#fig-south}` and update their links. |
 | Authored `makedoc-inventory` metadata | Rename it to `study-inventory`. Both `makedoc-inventory` and `makedoc-imports` are reserved for private filter data. |

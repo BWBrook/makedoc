@@ -497,10 +497,45 @@ local function resolve_reference(link, objects, ids, imports)
   return link
 end
 
+-- Only marked top-level objects participate. Keep the native table and its
+-- editable cells. An explicit label prevents a second caption counter in LaTeX.
+local function numbered_blocks(blocks)
+  local out, objects = pandoc.List(), {}
+  local tables = 0
+  for _, block in ipairs(blocks) do
+    if block.t == "Div" and block.classes:includes("numbered") then
+      local id = block.identifier
+      if objects[id] then fail("Duplicate numbered target #" .. id) end
+      local item = block.content[1]
+      if id:match("^tbl%-.+") then
+        if #block.content ~= 1 or item.t ~= "Table" or #item.caption.long ~= 1
+            or stringify(item.caption.long) == "" or item.caption.short then
+          fail("#" .. id .. " must contain one native table with a single caption.")
+        end
+        tables = tables + 1
+        local label = "Table " .. tables
+        objects[id] = {id = id, kind = "table", label = label, number = tostring(tables)}
+        local attr = pandoc.Attr(id, {}, {["custom-style"] = "MakedocTableLabel"})
+        local line = pandoc.List({pandoc.Span({pandoc.Strong(words(label .. "."))}, attr), pandoc.Space()})
+        line:extend(pandoc.utils.blocks_to_inlines(item.caption.long))
+        item.caption = {long = {}}
+        out:insert(pandoc.RawBlock("latex", "\\Needspace{5\\baselineskip}"))
+        out:insert(pandoc.Para(line))
+        out:insert(item)
+      else
+        fail("Use a stable #tbl-... ID on a .numbered table.")
+      end
+    else
+      out:insert(block)
+    end
+  end
+  return out, objects
+end
+
 -- Authors may link just the number or the full label. Descriptive links and panel
 -- references are free text, so leave those alone.
-local function check_figure_links(doc, figures, inventory)
-  local labels, numbers, ids, seen, objects = {}, {}, {}, {}, {}
+local function check_figure_links(doc, figures, inventory, objects)
+  local labels, numbers, ids, seen = {}, {}, {}, {}
   local function report(message)
     if not seen[message] then
       warn(message)
@@ -510,6 +545,7 @@ local function check_figure_links(doc, figures, inventory)
   for _, figure in ipairs(figures) do
     local id, label = figure.id, figure.label
     if id ~= "" then
+      if objects[id] and objects[id].kind ~= "figure" then fail("Duplicate numbered target #" .. id) end
       if labels[id] then report("multiple figures have the same target #" .. id) end
       labels[id] = label
       objects[id] = { id = id, kind = "figure", label = label:gsub("%.$", ""),
@@ -521,6 +557,9 @@ local function check_figure_links(doc, figures, inventory)
     end
   end
   local function target(element)
+    if element.t == "Div" and element.classes:includes("numbered") then
+      fail("Move the .numbered block #" .. element.identifier .. " to the top level.")
+    end
     if element.identifier and element.identifier ~= "" then
       ids[element.identifier] = (ids[element.identifier] or 0) + 1
     end
@@ -552,6 +591,7 @@ local function check_figure_links(doc, figures, inventory)
   end
   for id, object in pairs(objects) do
     object.ambiguous = object.ambiguous or ids[id] ~= 1 or (numbers[labels[id]] or 0) > 1
+    if object.kind ~= "figure" and object.ambiguous then fail("Duplicate numbered target #" .. id) end
   end
   inventory.labels = objects
   inventory.imports = pandoc.List()
@@ -666,10 +706,12 @@ function Pandoc(doc)
   end
   local figures
   blocks, figures = extract_figures(blocks)
+  local objects
+  blocks, objects = numbered_blocks(blocks)
   blocks = arrange_sections(blocks, config.references_new_page)
   blocks = place_figures(blocks, figures, config)
   local result = pandoc.Pandoc(blocks, metadata.meta)
-  result = check_figure_links(result, figures, inventory)
+  result = check_figure_links(result, figures, inventory, objects)
   for _, figure in ipairs(figures) do
     inventory.figures:insert({ id = figure.id, path = figure.image.src, label = figure.label })
   end
