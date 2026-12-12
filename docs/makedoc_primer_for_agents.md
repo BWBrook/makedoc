@@ -1,6 +1,6 @@
 # makedoc primer for agents working in a manuscript repository
 
-You are in a repository that holds a scientific manuscript and want PDF and DOCX outputs from it. makedoc does that. This primer assumes no prior context and covers makedoc 2. For a repository still wired to the v1 Makefile, follow `MIGRATING.md` first.
+You are in a repository that holds a scientific manuscript and want PDF and DOCX outputs from it. makedoc does that. This primer assumes no prior context and covers the v3 development checkout. For a repository still wired to the v1 Makefile, follow `MIGRATING.md` first.
 
 ## 1. The arrangement
 
@@ -226,6 +226,8 @@ If a blinded submission fails, look for short and running author names, affiliat
 Pandoc may run XeLaTeX more than once. makedoc requests another PDF build for pagewise numbering, missing auxiliary files or unresolved TeX references and layout. If that second call still reports a problem, fix the reference or inspect the log. Repeating the command starts with a fresh work directory. Re-export a PNG named in a header error before rebuilding.
 
 ## 6. Reproducibility
+
+Each build uses the bundled Pandoc templates in isolation from the user’s data directory. Keep required style settings explicit and inspect the new files before migrating.
 
 The manifest `<output_stem>_build_manifest.json` records tool versions, manuscript Git state, resolved settings, warnings and SHA-256 hashes of declared build inputs, local figures and requested outputs. PDF builds add local manuscript dependencies found by the TeX recorder. Pin remote resources locally if they matter. Keep absolute paths in manifests and work files out of blinded submissions.
 

@@ -125,9 +125,11 @@ def build_provenance(config_path: Path, config: dict, profiles: list[Profile]) -
         "makedoc_version": __version__,
         "makedoc_commit": _installed_commit(),
         "manuscript_git": manuscript_git(config_path, config, profiles),
+        "pandoc_data": "isolated",
         "tool_versions": {
             "pandoc": _first_line(["pandoc", "--version"]),
             "xelatex": _first_line(["xelatex", "--version"]),
+            "pdftoppm": _first_line(["pdftoppm", "-v"]),
             "python": sys.version.split()[0],
         },
     }

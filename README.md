@@ -4,7 +4,7 @@
 
 makedoc builds journal-ready PDF and DOCX manuscripts from Markdown sources, figures, a bibliography and a YAML build profile. The manuscript stays in its own repository; makedoc is the build tool it calls.
 
-This is **version 2**. If you have a repository that built with the v1 Makefile, read [MIGRATING.md](MIGRATING.md). This README describes the checkout. See [unreleased changes](CHANGELOG.md) for differences from the installation examples.
+This is the **version 3 development checkout**. If you have a repository that built with the v1 Makefile, read [MIGRATING.md](MIGRATING.md). This README describes the checkout. See [unreleased changes](CHANGELOG.md) for differences from the installation examples.
 
 ## Install
 
@@ -172,6 +172,8 @@ Run `makedoc verify -p NAME`. It lints the sources, uses Pandoc's parsed citatio
 For blinded review, run `makedoc verify -p NAME --anonymous` on a profile without `author_metadata`. This rejects known identifying fields in manuscript metadata, PDF document information and XMP, and DOCX core, custom and application properties. These include `author-meta`, `short-author`, `author-affiliation` and `pdfauthor`. It reports the field without printing its value. It does not redact files. Inspect both documents yourself, including the text, images, acknowledgements and file names. Send only the reviewed submission files. Manifests and work directories contain local paths.
 
 ## Reproducibility
+
+All reader and writer calls use a private empty Pandoc data directory. This selects Pandoc’s bundled defaults, including its Word reference file. A personal `reference.docx` or LaTeX template cannot add headers to a blind file. Choose fonts and citation styles explicitly. System fonts, TeX and authored includes still matter.
 
 Pandoc runs XeLaTeX as needed. makedoc makes one extra PDF call for pagewise line numbering, missing auxiliary data or signs that references or layout still need another pass. A page reference can change line wrapping without a TeX warning. If a rerun request persists, inspect `latex/input.log` with `--workdir`. Strict builds reject unresolved warnings.
 

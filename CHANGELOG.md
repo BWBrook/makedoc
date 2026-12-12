@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Begin v3 development. Use isolated Pandoc defaults for both ordinary and verified builds. Record this policy and the Poppler converter version in build receipts. See [migration notes](MIGRATING.md).
+
 - Reject unreadable, encrypted or multipage local PDF images before writing either format. Name the affected profile and figure where known. Reserve `makedoc-inventory` for private filter observations.
 
 - Add a profile PDF page limit enforced before installing any outputs. Verify the paper dimensions of each page. DOCX-only builds report the limit as unmeasured.

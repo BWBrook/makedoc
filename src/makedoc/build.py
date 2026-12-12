@@ -93,6 +93,13 @@ def _run_pandoc(args: list[str], label: str) -> list[str]:
     return _pandoc_warnings(proc.stderr)
 
 
+def _data_dir(work: Path) -> str:
+    """Use Pandoc's bundled defaults throughout a job, including its reference DOCX."""
+    directory = work / "pandoc-data"
+    directory.mkdir(exist_ok=True)
+    return f"--data-dir={directory}"
+
+
 def _resolve(profile: Profile, work: Path) -> tuple[Path, list[str]]:
     _, _, warnings = _parse(profile, work)
     return work / "resolved.json", warnings
@@ -108,6 +115,7 @@ def _parse(profile: Profile, work: Path) -> tuple[dict, Inventory, list[str]]:
     warnings = _run_pandoc(
         [
             str(prepared),
+            _data_dir(work),
             "--from", PANDOC_FROM,
             "--to", "json",
             f"--metadata-file={settings}",
@@ -138,7 +146,7 @@ def _image_pages(path: Path) -> int:
                     raise ValueError("invalid page dimensions")
             return pages
     except (PyPdfError, OSError, ValueError, LookupError, AttributeError, TypeError) as exc:
-        raise ValueError(f"Unreadable PDF image {path}. Export one unlocked page. {exc}") from exc
+        raise ValueError(f"Unreadable PDF image {path}. Export one unlocked page.") from exc
 
 
 def document_resources(data: dict) -> tuple[dict[Path, list[list[str]]], set[str]]:
@@ -168,6 +176,7 @@ def document_resources(data: dict) -> tuple[dict[Path, list[list[str]]], set[str
 def _common_args(profile: Profile, resolved: Path) -> list[str]:
     args = [
         str(resolved),
+        _data_dir(resolved.parent),
         "--from", "json",
         "--citeproc",
         "--bibliography", profile.bibliography,
@@ -314,13 +323,19 @@ class _Job:
 class _BuildInputs:
     """Share the first observation of each input only within this build."""
 
-    def __init__(self, config: InputFile):
+    def __init__(self, config: InputFile, targets: list[tuple[Path, str]]):
         self.started = time.time_ns()
         self.config = config
         self.files = {config.path: config}
         self.bibliography = cache(load_bibliography_keys)
         self.parent = cache(independent_parent)
-        self.image_pages = cache(_image_pages)
+        # A previous output can itself be corrupt. Diagnose the collision first.
+        @cache
+        def image_pages(path: Path) -> int:
+            check_destinations([path], targets)
+            return _image_pages(path)
+
+        self.image_pages = image_pages
 
     def capture(self, path: Path) -> InputFile:
         if path not in self.files:
@@ -478,8 +493,8 @@ def build_profiles(
     if verify:
         formats, strict = FORMATS, True
     require_tools(formats)
-    batch = _BuildInputs(config_file)
     targets = destinations(profiles, formats)
+    batch = _BuildInputs(config_file, targets)
     provenance = build_provenance(config_file.path, config, profiles)
     results = []
     outputs = {}
