@@ -315,6 +315,8 @@ Use the PDF page attached to a unique match. Treat `needs_inspection` as a quest
 
 Read the per-format coverage after verification. For PDF artwork inspect vector graphics, uncertain matches and suspected orphan captions. A matched raster establishes the recorded image data at a drawing operation. Look for cropping, overlays and unreadable labels yourself.
 
+Use `makedoc verify --all --proof proofs/r1` with a new directory. Read `index.html` offline, inspect the named files and check outstanding observations. Keep the whole directory private. `details.json` ties observations and `.C01` / `.V003` spans to the source. The proof is evidence of a machine check. Only a human can approve delivery.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

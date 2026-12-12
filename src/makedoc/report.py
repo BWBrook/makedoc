@@ -97,6 +97,7 @@ class Report:
     results: dict[str, str] = field(default_factory=dict)
     not_run: list[str] = field(default_factory=list)
     anonymous: bool = False
+    proof: dict | None = None
 
     def select(self, names: list[str]) -> None:
         self.profiles = names
@@ -131,8 +132,12 @@ class Report:
                 if item.code not in ("PDF_PAGE_LIMIT", "ANONYMOUS_METADATA", "ANONYMOUS_CONTENT"):
                     record["message"] = "Check the indicated item in the private build."
             findings.append(record)
+        proof = dict(self.proof) if self.proof and not status else None
+        if proof and self.anonymous:
+            proof["path"] = Path(proof["path"]).name
         return {
             "schema": 1, "operation": self.operation, "status": "failed" if status else "ok",
+            **({"proof": proof} if proof else {}),
             "profiles": self.profiles, "results": self.results, "findings": findings,
             "measurements": self.measurements, "not_run": self.not_run,
             "installed": [Path(p).name for p in self.installed] if self.anonymous else self.installed,

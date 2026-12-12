@@ -10,9 +10,11 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from functools import cache, cached_property
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -28,13 +30,16 @@ from .lint import check_sources, lint_tables
 from .manifest import InputFile, build_provenance, manifest_path, profile_inputs, write_manifest
 from .markup import source_differences
 from .markdown_scan import scan_markdown_lines
-from .outputs import check_destinations, destinations, publish
+from .outputs import check_destinations, destinations, publish, staging_directory
 from .prepare import prepare_markdown, structure_metadata
 from .profile import Profile, load_config
 from .references import dependencies, expand, import_labels
 from .refs import citation_evidence, load_bibliography
 from .report import Finding, Problem, Report, collect_warnings, diagnostic, warn
 from .verify import check_source_metadata, verify_installed, verify_outputs
+
+if TYPE_CHECKING:
+    from .proof import Proof
 
 PANDOC_FROM = "markdown+yaml_metadata_block+tex_math_dollars+tex_math_single_backslash"
 PDF_ENGINE = "xelatex"
@@ -633,17 +638,22 @@ def build_profiles(
     verify: bool = False,
     anonymous: bool = False,
     report: Report | None = None,
+    proof: Proof | None = None,
 ) -> list[BuildResult]:
     """Render privately, then install the selected outputs and their receipts as one set."""
-    report = report or Report("verify" if verify else "build")
+    report = report or Report("verify" if verify else "build", anonymous=anonymous)
     report.select([p.name for p in profiles])
     report.phase = "resolve"
     if anonymous and not verify:
         raise BuildError("Use verify --anonymous to check the submission metadata.")
+    if proof and not verify:
+        raise BuildError("A proof requires verify.")
     if verify:
         formats, strict = FORMATS, True
     require_tools(formats)
     targets = destinations(profiles, formats)
+    if proof:
+        proof.prepare([config_file.path, *(p for p, _ in targets), *([workdir] if workdir else [])])
     batch = _BuildInputs(config_file, targets)
     provenance = build_provenance(config_file.path, config, profiles)
     results = []
@@ -651,7 +661,7 @@ def build_profiles(
     manifests = {}
     jobs = []
     profile = profiles[0]
-    with tempfile.TemporaryDirectory(prefix="makedoc-") as temp:
+    with tempfile.TemporaryDirectory(prefix="makedoc-") as temp, ExitStack() as pending:
         try:
             check_destinations([config_file.path], targets)
             for index, profile in enumerate(expand(profiles, config, config_file.path)):
@@ -670,6 +680,8 @@ def build_profiles(
                 jobs.append(job)
             _connect(jobs, report, docx="docx" in formats)
             check_destinations(_protected(jobs), targets)
+            if proof:
+                proof.prepare(list(_protected(jobs)))
             jobs = jobs[:len(profiles)]
             failed = True
             try:
@@ -711,6 +723,11 @@ def build_profiles(
                     manifests[target] = manifest
                     results.append(BuildResult(profile, list(staged), target, job.warnings, measurements))
                     report.results[profile.name] = "staged"
+                directory = None
+                if proof:
+                    report.phase, report.profile = "proof", None
+                    directory = pending.enter_context(staging_directory(proof.target, proof.verify))
+                    proof.write(directory.source, jobs, outputs, provenance, report)
                 failed = False
             finally:
                 _keep_work(jobs, targets, failed=failed)
@@ -724,8 +741,10 @@ def build_profiles(
                 verify_installed(manifests, outputs)
 
             report.profile, report.phase = None, "publish"
-            publish({**outputs, **manifests}, check_inputs, check_outputs if verify else None)
+            publish({**outputs, **manifests}, check_inputs, check_outputs if verify else None, directory=directory)
             report.installed = [str(p) for p in (*outputs, *manifests)]
+            if directory:
+                report.installed.append(str(directory.target))
             report.results = dict.fromkeys(report.profiles, "ok")
         except (ValueError, OSError, BuildError) as exc:
             raise BuildError(f"[{report.profile or profile.name}] {exc}") from exc

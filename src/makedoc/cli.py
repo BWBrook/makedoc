@@ -70,6 +70,7 @@ def parser() -> argparse.ArgumentParser:
     build.add_argument("--strict", action="store_true", help="treat warnings as errors")
     build.set_defaults(anonymous=False)
     verify.set_defaults(pdf=True, docx=True, strict=True)
+    verify.add_argument("--proof", metavar="DIR", help="write a private offline proof in a new directory")
     verify.add_argument(
         "--anonymous", action="store_true",
         help="reject author details in the profile, source metadata and PDF/DOCX properties",
@@ -151,8 +152,13 @@ def cmd_build(args: argparse.Namespace) -> int:
     formats = tuple(fmt for fmt in FORMATS if getattr(args, fmt)) or FORMATS
     workdir = Path(args.workdir) if args.workdir else None
     verifying = args.command == "verify"
+    proof = None
+    if verifying and args.proof:
+        from .proof import Proof
+
+        proof = Proof(Path(args.proof))
     for result in build_profiles(profiles, config_file, config, formats, workdir, strict=args.strict,
-                                 verify=verifying, anonymous=args.anonymous, report=args.report):
+                                 verify=verifying, anonymous=args.anonymous, report=args.report, proof=proof):
         if args.json:
             continue
         profile = result.profile
@@ -175,6 +181,9 @@ def cmd_build(args: argparse.Namespace) -> int:
                       f"{counts['needs_inspection']} to inspect, {counts['not_run']} not run")
             extra = " and anonymous metadata" if args.anonymous else ""
             print(f"[{profile.name}] verified sources, PDF, DOCX, links, SHA-256{extra}")
+    if proof and not args.json:
+        print(f"Private proof  {proof.target / 'index.html'}")
+        print(f"File fingerprint  {args.report.proof['fingerprint']}")
     return 0
 
 
@@ -409,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
                 report.not_run.append("resolve")
             report.not_run.extend(["render", "publish"])
         elif status:
-            phases = ["config", "resolve", "render", "publish"]
+            phases = ["config", "resolve", "render", *(["proof"] if getattr(args, "proof", None) else []), "publish"]
             report.not_run.extend(phases[phases.index(report.phase) + 1:])
         print(json.dumps(report.payload(status), ensure_ascii=False))
     return status

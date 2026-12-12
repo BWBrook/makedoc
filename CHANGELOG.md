@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `verify --proof DIR`. Install a fresh private offline report, a versioned receipt, inspection details and read-only copies of the verified documents under the batch rollback guard.
+
 - Extend batch publication to a fresh directory with exclusive installation, pre- and post-copy checks and rollback of earlier files.
 
 - Check painted PDF image uses and match comparable raster pixels. Record placed size, effective resolution and page. Summarise verification evidence per format.

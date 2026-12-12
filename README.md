@@ -245,6 +245,12 @@ When available, `pdftotext` locates words and their positions. Makedoc recognise
 
 A PNG used twice can appear just once in the PDF’s internal resources. Makedoc counts drawing operations, matches comparable raster bytes and masks, and reports the PDF page, millimetres and effective dpi under `measurements.artwork[].pdf`. It flags suspected caption separation. Inspect vector art, re-encoded or very large images and uncertain positions yourself. Successful matching does not assess the scientific content.
 
+### Keep the exact files you read
+
+Run `makedoc verify --all --proof proofs/r1` and open `proofs/r1/index.html` locally. Use a fresh directory outside `--workdir`. The proof contains read-only copies of the checked files, a receipt with their SHA-256 hashes and a private index with source locations, claim mentions and optional value markers such as `[42]{.C01 .V003}` and `[]{.C01}`. Read all the copies, even on a clean run. Equality of two displayed numbers establishes no scientific conclusion.
+
+Keep the directory private and intact. Ignore the proof tree in your paper’s Git configuration or put it outside the checkout. Proofs detect substitutions against a trusted receipt. They cannot authenticate a replacement of the entire proof and receipt together. A failed installation restores the earlier batch where possible. This is protection against handled errors, without a guarantee across a power loss.
+
 ## Development
 
 ```bash
