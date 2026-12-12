@@ -140,7 +140,7 @@ class Report:
                 record["source"] = None
                 record["profile"] = name(item.profile)
                 if item.code not in ("PDF_PAGE_LIMIT", "ANONYMOUS_METADATA", "ANONYMOUS_CONTENT",
-                                     "REVIEW_VISIBLE", "PREVIEW_TOOL"):
+                                     "REVIEW_VISIBLE", "PREVIEW_TOOL", "PACKET_CONFIG", "PACKET_SELECTION"):
                     record["message"] = "Check the indicated item in the private build."
                     record["remedy"] = ""
             findings.append(record)

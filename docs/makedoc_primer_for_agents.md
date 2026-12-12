@@ -325,6 +325,8 @@ For page checks add `--thumbnails --render-docx` to `verify --proof DIR` when Po
 
 Apply `--anonymous` to a clean review selection and all its imports. Resolve any author, contact, package, attachment or local link issue in the source. Anonymous reports withhold excerpts and paths. Use `check --resolved` privately for other source errors. Personally review figures, acknowledgements, citations and public URLs.
 
+Run `makedoc profiles` to confirm named packets. A packet declares `anonymous: true` or `false` and one or more `{profile: blind, format: docx, as: manuscript.docx}` entries in `files`. Run `verify --packet review --proof proofs/r2` without `--all` or `-p`. Check both formats, then identify the exact selected names in the proof. Keep authored files separate.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

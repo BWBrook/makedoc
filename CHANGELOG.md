@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Declare named packets with exact profile, format, delivery name and audience. `verify --packet NAME --proof DIR` verifies all selected documents and labels the delivery files in the proof.
+
 - Extend `verify --anonymous` to imports, contact clues, links, embedded media metadata, package parts, review traces and header or footer text. Withhold private values from failure reports.
 
 - Add optional page thumbnails and private LibreOffice previews of DOCX files. Report renderer identity and preview pagination separately.

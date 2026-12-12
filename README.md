@@ -269,6 +269,23 @@ Blind checks include declared imports, email addresses, ORCID patterns, local pa
 
 These checks cannot recognise faces, initials in an image, identifying prose, self-citations or the owners of a public link. Read all copies yourself. No automatic redaction or certification is performed.
 
+### Choose the files for a reader
+
+A profile describes one document. A packet selects what to send together. Add a top-level mapping in `settings/build.yaml` with an explicit audience.
+
+```yaml
+packets:
+  review:
+    anonymous: true
+    files:
+      - {profile: blind, format: docx, as: manuscript.docx}
+      - {profile: si, format: pdf, as: supplement.pdf}
+```
+
+Run `makedoc profiles` to see packets. Then run `makedoc verify --packet review --proof proofs/r2`. Optionally add `--against proofs/r1`. A packet selects the profiles itself. Both formats are checked. Only the named files are selected for delivery. Read the private proof, inspect every selected copy and keep the full proof directory intact.
+
+Keep the authored article in a separate packet with `anonymous: false`. Use simple ASCII file names with a matching extension. Names must be unique even when case is ignored. Use a separate ordinary profile proof for a marked-up draft. Packets require resolved review edits.
+
 ## Development
 
 ```bash

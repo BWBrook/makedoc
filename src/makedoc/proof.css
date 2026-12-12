@@ -67,5 +67,5 @@ ins{background:#d9f3e4;text-decoration:none}
 del{background:#fbe5d8}
 footer{padding:1.45rem 0 3rem;border-top:1px solid var(--rule);color:var(--muted);font-size:.88rem}
 @media(max-width:720px){body{font-size:15px}.grid{grid-template-columns:1fr}.row{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}.row>div:first-child{grid-column:1/-1}.row .button{max-width:100%;padding:.4rem .52rem;font-size:.87rem}.row .meta{font-size:.77rem}.row details{margin:.25rem 0}nav .flex{gap:.9rem}header .flex{align-items:start}summary small{display:block;margin:.25rem 0 0}.panel,details.card{padding:1rem}.pair{gap:.6rem}.pair>div,.pair>figure{padding:.7rem}}
-@media(max-width:460px){.pair{grid-template-columns:1fr}}
+@media(max-width:460px){.pair{grid-template-columns:1fr}nav .flex{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem .3rem}nav .flex a{font-size:.85rem;padding:.2rem 0}}
 @media print{body{background:white;font-size:10pt}main,footer{width:100%}nav{display:none}header,.notice,.panel{color:#111;background:white;border:1px solid #bbb}header p,header .eyebrow,header .num{color:#222}a{color:#111}.item,.row,figure{break-inside:avoid}}

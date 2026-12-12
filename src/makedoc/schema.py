@@ -39,7 +39,8 @@ DEFAULT_REVIEW_MARKUP = {
 }
 
 # `common` holds YAML anchors shared between profiles; makedoc itself ignores it.
-ALLOWED_TOP_LEVEL_KEYS = {"default_profile", "profiles", "common"}
+ALLOWED_TOP_LEVEL_KEYS = {"default_profile", "profiles", "common", "packets"}
+ALLOWED_PACKET_KEYS = {"anonymous", "files"}
 ALLOWED_PROFILE_KEYS = {
     "description",
     "manuscript_sources",

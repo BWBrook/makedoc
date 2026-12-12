@@ -189,6 +189,7 @@ def test_changed_value_artwork_numbering_record_and_omitted_profile(tmp_path):
     source.write_text(source.read_text().replace(fig, fig + "\n\n" + added))
     config = tmp_path / "pilot/settings/study.yaml"
     raw = yaml.safe_load(config.read_text())
+    raw.pop("packets")
     raw["default_profile"] = "blind"
     raw["profiles"] = {k: raw["profiles"][k] for k in ("blind", "si")}
     config.write_text(yaml.safe_dump(raw))

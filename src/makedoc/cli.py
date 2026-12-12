@@ -19,9 +19,10 @@ from .build import FORMATS, PDF_ENGINE, BuildError, build_profiles, check_resolv
 from .lint import check_sources
 from .manifest import InputFile, profile_inputs
 from .outputs import check_destinations, destinations
+from .packet import packets, select_packet
 from .profile import Profile, load_config, load_profile, profile_names, resolve_profile
 from .refs import load_bibliography_keys
-from .report import Finding, Report
+from .report import Finding, Problem, Report
 from .validate import validate_profiles
 
 DEFAULT_CONFIG = "settings/build.yaml"
@@ -37,7 +38,7 @@ INSTALL_HINTS = {
 }
 
 
-def _add_selection(parser: argparse.ArgumentParser) -> None:
+def _add_selection(parser: argparse.ArgumentParser, *, packet: bool = False) -> None:
     parser.add_argument(
         "-c", "--config", default=DEFAULT_CONFIG,
         help=f"build profile YAML (default: {DEFAULT_CONFIG})",
@@ -48,6 +49,8 @@ def _add_selection(parser: argparse.ArgumentParser) -> None:
         help="profile to act on; repeatable (default: the config's default_profile)",
     )
     group.add_argument("--all", action="store_true", help="act on every profile in the config")
+    if packet:
+        group.add_argument("--packet", metavar="NAME", help="verify the declared files and audience in a new proof")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -59,7 +62,7 @@ def parser() -> argparse.ArgumentParser:
     build = sub.add_parser("build", help="build PDF and DOCX for the selected profiles")
     verify = sub.add_parser("verify", help="check sources, build strictly and verify both submission files")
     for action in (build, verify):
-        _add_selection(action)
+        _add_selection(action, packet=action is verify)
         action.add_argument("--json", action="store_true", help="write a single JSON command report")
         action.add_argument(
             "--workdir", help="keep intermediate files (prepared.md, layout.tex, LaTeX logs) here"
@@ -136,6 +139,12 @@ def parser() -> argparse.ArgumentParser:
 def _selected_profiles(args: argparse.Namespace, config_path: Path) -> tuple[dict, list[Profile]]:
     config = load_config(config_path, origins=getattr(args, "origins", False))
     names = profile_names(config) if args.all else list(dict.fromkeys(args.profile))
+    if getattr(args, "packet", None) is not None:
+        args.selection = select_packet(config, args.packet, args.anonymous)
+        args.anonymous = args.report.anonymous = args.selection.anonymous
+        names = args.selection.profiles
+        if not args.proof:
+            raise Problem("PACKET_SELECTION", "--packet requires --proof with a new destination.")
     if args.command == "show":
         return config, [resolve_profile(config, name, config_path=config_path) for name in names or [None]]
     args.report.select(names or [str(config.get("default_profile", ""))])
@@ -167,7 +176,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         from .receipt import load_snapshot
 
         proof = Proof(Path(args.proof), previous=load_snapshot(Path(args.against)) if args.against else None,
-                      render_docx=args.render_docx, thumbnails=args.thumbnails)
+                      render_docx=args.render_docx, thumbnails=args.thumbnails, packet=getattr(args, "selection", None))
     for result in build_profiles(profiles, config_file, config, formats, workdir, strict=args.strict,
                                  verify=verifying, anonymous=args.anonymous, report=args.report, proof=proof):
         if args.json:
@@ -198,6 +207,10 @@ def cmd_build(args: argparse.Namespace) -> int:
     if proof and not args.json:
         print(f"Private proof  {proof.target / 'index.html'}")
         print(f"File fingerprint  {args.report.proof['fingerprint']}")
+        if proof.packet:
+            print(f"Packet {proof.packet.name}  " + ", ".join(args.report.proof["delivery"]))
+            print("Read these copies before sharing. Inspect identity clues yourself." if proof.packet.anonymous
+                  else "Read these copies before sharing.")
         if proof.previous:
             print(f"Comparison  {args.report.proof['changes']} differences against "
                   f"{proof.previous.receipt['fingerprint'][:12]}")
@@ -261,6 +274,9 @@ def cmd_profiles(args: argparse.Namespace) -> int:
         marker = "*" if name == default else " "
         description = raw.get("description", "") if isinstance(raw, dict) else ""
         print(f"{marker} {name}  {description}".rstrip())
+    for name, packet in packets(config).items():
+        audience = "anonymous" if packet.anonymous else "author details permitted"
+        print(f"Packet {name} ({audience})  " + ", ".join(file.export for file in packet.files))
     return 0
 
 
@@ -420,7 +436,10 @@ def cmd_csl_fetch(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    args.report = report = Report(args.command, anonymous=getattr(args, "anonymous", False))
+    # A malformed packet configuration might include private values even before
+    # the audience can be read. Suppress them until the selection has resolved.
+    private = getattr(args, "anonymous", False) or getattr(args, "packet", None) is not None
+    args.report = report = Report(args.command, anonymous=private)
     machine = getattr(args, "json", False)
     try:
         status = args.func(args)

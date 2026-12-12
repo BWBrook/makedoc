@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .packet import packets
 from .prepare import load_author_metadata
 from .profile import Profile, load_config, resolve_profile
 from .schema import (
@@ -36,6 +37,11 @@ def validate_schema(config: dict[str, Any], errors: list[str]) -> dict[str, Any]
     if not isinstance(profiles, dict) or not profiles:
         append_error(errors, "Config must include non-empty 'profiles' mapping.")
         return {}
+    if "packets" in config:
+        try:
+            packets(config)
+        except ValueError as exc:
+            append_error(errors, str(exc))
 
     default_profile = config.get("default_profile")
     if not isinstance(default_profile, str) or not default_profile.strip():

@@ -6,6 +6,8 @@ from collections import defaultdict
 from html import escape
 from pathlib import Path
 
+from .packet import delivery
+
 
 def e(value: object) -> str:
     return escape(str(value), quote=True)
@@ -40,7 +42,9 @@ def _file(receipt: dict, name: str, fmt: str, doc: dict) -> str:
     f = _member(receipt, name, fmt)
     size = f"{f['size_bytes'] / 1024:,.0f} KB"
     pages = (" · 1 page" if f["pages"] == 1 else f" · {f['pages']} pages") if f["pages"] else ""
-    title = f["export"] or f["filename"]
+    title = f["filename"]
+    if receipt["packet"]:
+        pages += " · Selected" if f["export"] else " · Reading copy only"
     preview = ""
     if fmt == "docx" and (view := doc.get("previews", {}).get("docx")):
         label = "1 page" if view["pages"] == 1 else f'{view["pages"]} pages'
@@ -71,6 +75,22 @@ def _documents(receipt: dict, docs: dict) -> str:
         note = (f'<p class="muted">{e(" ".join(version.split()[:2]))} rendered the DOCX previews. '
                 'Open the original files in Word to check final line and page breaks.</p>')
     return '<section id="files"><h2>Verified copies</h2>' + note + '<div class="panel">' + "".join(rows) + "</div></section>"
+
+
+def _delivery(receipt: dict) -> str:
+    if not receipt["packet"]:
+        return ""
+    audience = "Anonymous review" if receipt["anonymous"] else "Author details permitted"
+    rows = []
+    for file in delivery(receipt):
+        rows.append(f'<div class="item flex"><div>{link(file["path"], file["export"], button=True)}'
+                    f'<div class="meta">{e(file["profile"])} · {e(file["format"].upper())} · '
+                    f'{file["size_bytes"] / 1024:,.0f} KB</div></div>'
+                    f'<code>{e(file["sha256"][:12])}</code></div>')
+    return (f'<section id="delivery"><span class="eyebrow">{audience}</span>'
+            f'<h2>Files for {e(receipt["packet"])}</h2>'
+            '<p>Only the files listed here belong in this packet. Open each one and check it before export.</p>'
+            '<div class="panel">' + "".join(rows) + "</div></section>")
 
 
 def _pages(docs: dict) -> str:
@@ -282,6 +302,7 @@ def render(receipt: dict, details: dict) -> str:
     pages = _pages(docs)
     reading = "Revision review" if changes else "Full reading"
     comparison = link("#changes", "Changes") if changes else ""
+    packet = link("#delivery", "Packet") if receipt["packet"] else ""
     nav = link("#art", "Artwork") if art else ""
     if pages:
         nav = link("#pages", "Pages") + nav
@@ -295,10 +316,10 @@ def render(receipt: dict, details: dict) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>{e(title)} · Private proof</title><style>{css}</style></head>
 <body><nav><a class="wordmark" href="#top">makedoc<span>Private proof</span></a>
-<div class="flex">{comparison}<a href="#files">Files</a><a href="#inspect">Inspect</a>{nav}<a href="#evidence">Checks</a></div></nav>
+<div class="flex">{packet}{comparison}<a href="#files">Files</a><a href="#inspect">Inspect</a>{nav}<a href="#evidence">Checks</a></div></nav>
 <main id="top"><header><div class="flex"><span class="eyebrow">{e(byline)}</span><span class="tag">Machine checks passed</span></div>
 <h1>{e(title)}</h1><div class="flex"><p>{reading} · {profiles} · {count} verified files</p>
 <span class="num">{e(receipt["fingerprint"][:12])}</span></div></header>
 <aside class="notice"><h3>Read these copies before sharing</h3><p>Review each document in full. Check the figures, captions, equations and page breaks. Keep this folder private.</p>{blind}</aside>
-{changes}{_documents(receipt, docs)}{_attention(receipt, docs)}{pages}{art}{claims}{_evidence(receipt, docs)}
+{_delivery(receipt)}{changes}{_documents(receipt, docs)}{_attention(receipt, docs)}{pages}{art}{claims}{_evidence(receipt, docs)}
 </main><footer class="flex">Private working copy · {e(date)} UTC<a href="#top">Back to top ↑</a></footer></body></html>"""

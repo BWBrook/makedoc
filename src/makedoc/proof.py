@@ -20,6 +20,7 @@ from .report import Problem, Report
 
 if TYPE_CHECKING:
     from .build import _Job
+    from .packet import Packet
 
 SETTINGS = ("page_numbers", "line_spacing", "line_numbering", "references_new_page",
             "figures", "margins", "fonts", "review_markup", "limits")
@@ -121,6 +122,7 @@ class Proof:
     previous: Snapshot | None = None
     render_docx: bool = False
     thumbnails: bool = False
+    packet: Packet | None = None
     expected: str | None = None
 
     def prepare(self, protected: list[Path]) -> None:
@@ -156,10 +158,13 @@ class Proof:
                 member.update(profile=name, role="document", format=fmt, filename=path.name, export=None,
                               pages=manifest["measurements"].get("pdf_pages") if fmt == "pdf" else None)
                 files.append(member)
+        if self.packet:
+            self.packet.assign(files)
         receipt = {
             "kind": "makedoc-proof", "schema": SCHEMA, "verification": "passed",
             "run_id": uuid.uuid4().hex, "created_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "packet": None, "anonymous": report.anonymous, "profiles": list(documents),
+            "packet": self.packet.name if self.packet else None, "anonymous": report.anonymous,
+            "selection": self.packet.definition() if self.packet else None, "profiles": list(documents),
             "config_sha256": jobs[0].inputs[0].record["sha256"], "inputs": input_sets,
             "build": provenance, "files": files, "fingerprint": fingerprint(files),
             "coverage": {n: report.measurements[n]["coverage"] for n in documents},
@@ -182,5 +187,8 @@ class Proof:
         self.expected = seal(root, receipt)
         report.proof = {"path": str(self.target), "fingerprint": receipt["fingerprint"],
                         "receipt_sha256": self.expected, "run_id": receipt["run_id"]}
+        if self.packet:
+            report.proof.update(packet=self.packet.name, anonymous=self.packet.anonymous,
+                                delivery=[f.export for f in self.packet.files])
         if self.previous:
             report.proof["changes"] = len(details["changes"])

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .manifest import sha256_file
+from .packet import delivery
 from .report import Problem
 
 SCHEMA = 1
@@ -150,4 +151,5 @@ def load_snapshot(root: Path, *, expected: str | None = None) -> Snapshot:
             or len(set(names)) != len(names) or not isinstance(details.get("profiles"), dict)
             or list(details["profiles"]) != names or receipt.get("fingerprint") != fingerprint(receipt["files"])):
         raise Problem("PROOF_INVALID", "The proof profile list or file fingerprint is inconsistent.")
+    delivery(receipt)
     return Snapshot(root, receipt, details)

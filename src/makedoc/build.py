@@ -409,7 +409,7 @@ def _structure_finding(message: str, profile: Profile) -> Finding:
 
 def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | None, *,
              docx: bool, strict: bool, verify: bool, anonymous: bool, report: Report,
-             formats: tuple[str, ...] = FORMATS) -> _Job:
+             formats: tuple[str, ...] = FORMATS, packet: bool = False) -> _Job:
     work.mkdir()
     if anonymous and profile.author_metadata:
         raise Problem("ANONYMOUS_METADATA", "Anonymous submission: remove author_metadata from this profile.")
@@ -451,7 +451,7 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
         for group in evidence["shared_dois"]:
             report.add(Finding("CITATION_SHARED_DOI", "Selected records share a DOI. Check " + ", ".join(group),
                                "resolve", profile.name, severity="inspection"))
-    for finding in source_differences(profile, inventory, formats, clean=anonymous):
+    for finding in source_differences(profile, inventory, formats, clean=anonymous or packet):
         if strict:
             errors.append(finding)
         else:
@@ -653,6 +653,9 @@ def build_profiles(
         raise BuildError("Use verify --anonymous to check the submission metadata.")
     if proof and not verify:
         raise BuildError("A proof requires verify.")
+    if proof and proof.packet and (proof.packet.profiles != report.profiles
+                                   or proof.packet.anonymous != anonymous or report.anonymous != anonymous):
+        raise Problem("PACKET_SELECTION", "Verify the exact packet selection and identity policy.")
     if verify:
         formats, strict = FORMATS, True
     require_tools(formats)
@@ -679,7 +682,7 @@ def build_profiles(
                     keep = keep / profile.name
                 job = _prepare(profile, batch, Path(temp) / str(index), keep,
                                docx=selected and "docx" in formats, strict=strict, verify=verify,
-                               anonymous=anonymous, report=report, formats=formats)
+                               anonymous=anonymous, report=report, formats=formats, packet=bool(proof and proof.packet))
                 if not selected and strict and job.warnings:
                     raise BuildError("\n".join(job.warnings))
                 jobs.append(job)

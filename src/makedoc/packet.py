@@ -1,0 +1,135 @@
+"""Explicit audience and file selection, shared by proof creation and offline handover."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .report import Problem
+from .schema import ALLOWED_PACKET_KEYS
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
+PORTABLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,179}")
+RESERVED = re.compile(r"CON|PRN|AUX|NUL|(?:COM|LPT)[0-9]", re.IGNORECASE)
+
+
+def check_filename(value: str, fmt: str) -> None:
+    if (not isinstance(value, str) or not PORTABLE.fullmatch(value)
+            or ".." in value or RESERVED.fullmatch(value.split(".")[0])
+            or not value.lower().endswith("." + fmt)):
+        raise Problem("PACKET_CONFIG", "Use a portable filename matching the selected format. "
+                      "Start with a letter or digit and use only ASCII letters, digits, dots, hyphens or underscores.")
+
+
+@dataclass(frozen=True)
+class File:
+    profile: str
+    format: str
+    export: str
+
+
+@dataclass(frozen=True)
+class Packet:
+    name: str
+    anonymous: bool
+    files: tuple[File, ...]
+
+    @property
+    def profiles(self) -> list[str]:
+        return list(dict.fromkeys(f.profile for f in self.files))
+
+    def definition(self) -> dict:
+        return {"anonymous": self.anonymous,
+                "files": [{"profile": f.profile, "format": f.format, "as": f.export} for f in self.files]}
+
+    def assign(self, members: list[dict]) -> None:
+        available = {(f["profile"], f["format"]): f for f in members if f["role"] == "document"}
+        for file in self.files:
+            member = available.get((file.profile, file.format))
+            if not member:
+                raise Problem("PACKET_SELECTION", "The packet requires a missing verified document.")
+            member["export"] = file.export
+
+
+def parse_packet(name: str, raw: dict, profiles) -> Packet:
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        raise Problem("PACKET_CONFIG", "Use a short packet name with ASCII letters, digits, hyphens or underscores.")
+    if not isinstance(raw, dict) or set(raw) - ALLOWED_PACKET_KEYS:
+        raise Problem("PACKET_CONFIG", "Check the packet mapping for unsupported settings.")
+    if type(raw.get("anonymous")) is not bool:
+        raise Problem("PACKET_CONFIG", "Declare the packet audience with anonymous: true or anonymous: false.")
+    if not isinstance(raw.get("files"), list) or not raw["files"]:
+        raise Problem("PACKET_CONFIG", "List at least one document in the packet's files.")
+    files, names, roles = [], set(), set()
+    for i, item in enumerate(raw["files"], 1):
+        if not isinstance(item, dict) or set(item) != {"profile", "format", "as"}:
+            raise Problem("PACKET_CONFIG", f"Packet file {i} needs exactly profile, format and as.")
+        profile, fmt, export = item["profile"], item["format"], item["as"]
+        if not isinstance(profile, str) or profile not in profiles:
+            raise Problem("PACKET_CONFIG", f"Packet file {i} needs a declared profile.")
+        if fmt not in ("pdf", "docx"):
+            raise Problem("PACKET_CONFIG", f"Set the format of packet file {i} to pdf or docx.")
+        check_filename(export, fmt)
+        if (profile, fmt) in roles or export.casefold() in names:
+            raise Problem("PACKET_CONFIG", f"Packet file {i} repeats a profile and format or a filename.")
+        names.add(export.casefold())
+        roles.add((profile, fmt))
+        files.append(File(profile, fmt, export))
+    if raw["anonymous"]:
+        from .anonymity import check_text
+        check_text("the packet and delivery names", name, *names)
+    return Packet(name, raw["anonymous"], tuple(files))
+
+
+def packets(config: dict) -> dict[str, Packet]:
+    raw = config.get("packets", {})
+    if not isinstance(raw, dict):
+        raise Problem("PACKET_CONFIG", "Use a mapping of packet names to settings.")
+    result = {}
+    for name, settings in raw.items():
+        packet = parse_packet(name, settings, config["profiles"])
+        if any(name.casefold() == key.casefold() for key in result):
+            raise Problem("PACKET_CONFIG", "Choose distinct packet names, ignoring case.")
+        result[name] = packet
+    return result
+
+
+def select_packet(config: dict, name: str, anonymous: bool) -> Packet:
+    selected = packets(config).get(name)
+    if not selected:
+        raise Problem("PACKET_SELECTION", "Unknown packet. List available packets with makedoc profiles.")
+    if anonymous and not selected.anonymous:
+        raise Problem("PACKET_SELECTION", "This packet permits author details. Select an anonymous packet.")
+    return selected
+
+
+def delivery(receipt: dict) -> list[dict]:
+    """Require a complete pair for every selected profile and recompute the delivery map."""
+    profiles = receipt["profiles"]
+    if type(receipt.get("anonymous")) is not bool or "packet" not in receipt:
+        raise Problem("PROOF_INVALID", "No identity policy in the proof.")
+    roles = set()
+    for item in receipt["files"]:
+        name, fmt = item.get("profile"), item.get("format")
+        filename = item.get("filename")
+        if (item.get("role") != "document" or name not in profiles or fmt not in ("pdf", "docx")
+                or not isinstance(filename, str) or not filename.endswith("." + fmt)
+                or "/" in filename or "\\" in filename or not item["path"].endswith("." + fmt)
+                or (name, fmt) in roles or "export" not in item):
+            raise Problem("PROOF_INVALID", "Inconsistent document role, format or name in the proof.")
+        roles.add((name, fmt))
+    if len(roles) != 2 * len(profiles):
+        raise Problem("PROOF_INVALID", "The proof must include both formats for every verified document.")
+    if receipt["packet"] is None:
+        if receipt.get("selection") is not None or any(f["export"] is not None for f in receipt["files"]):
+            raise Problem("PROOF_INVALID", "Unexpected delivery names in an ordinary proof.")
+        return []
+    selected = parse_packet(receipt["packet"], receipt.get("selection"), profiles)
+    if selected.anonymous != receipt["anonymous"] or selected.profiles != profiles:
+        raise Problem("PROOF_INVALID", "Packet membership or audience differs from the verified selection.")
+    expected = [dict(f, export=None) for f in receipt["files"]]
+    selected.assign(expected)
+    if receipt["files"] != expected:
+        raise Problem("PROOF_INVALID", "Packet filenames or roles have changed.")
+    by_export = {f["export"]: f for f in expected if f["export"]}
+    return [by_export[f.export] for f in selected.files]
