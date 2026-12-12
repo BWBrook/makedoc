@@ -323,6 +323,8 @@ Check the proof gallery against the displayed captions, image descriptions and b
 
 To review a revision use `verify --proof proofs/r2 --against proofs/r1` with the intended selection. Check that profile and file membership agree, account for unpaired items and compare amended claims with the other displayed values. Report uncertain and missing evidence. Never infer agreement from hashes alone.
 
+Count heading rows in a table difference. The excerpt identifies the first change it can locate. Check remaining rows and source changes outside the excerpt separately.
+
 For page checks add `--thumbnails --render-docx` to `verify --proof DIR` when Poppler and LibreOffice are available. State the renderer. Check original DOCX files in Word separately when its pagination matters. Never deliver a PDF from `previews/`.
 
 Apply `--anonymous` to a clean review selection and all its imports. Resolve any author, contact, package, attachment or local link issue in the source. Anonymous reports withhold excerpts and paths. Use `check --resolved` privately for other source errors. Personally review figures, acknowledgements, citations and public URLs.

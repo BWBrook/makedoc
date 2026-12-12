@@ -263,6 +263,8 @@ makedoc verify --all --proof proofs/r2 --against proofs/r1
 
 Open `proofs/r2/index.html`. The first panel groups shared edits and links changed values to other occurrences of that claim. It keeps the earlier image beside the new one even if you move the earlier proof. A new number for the same object appears separately. Check unmatched passages and omitted profiles. A page link appears only if there is evidence for the location.
 
+For a changed passage or numbered table the proof shows the first difference it can locate. Row numbers include headings. If an edit falls outside the bounded excerpts in the private index, compare the original copies directly. Several cells may have changed.
+
 The comparison uses stable object IDs, paragraph fingerprints, selected CSL records, settings and output observations. It ignores container timestamps. It can miss changes in appearance or suggest a pairing between similar passages. Read the documents alongside the comparison.
 
 Add `--thumbnails` for clickable PDF pages, `--render-docx` for a local LibreOffice reading copy of each DOCX, or both for both sets of pages. These flags require `--proof`. Install Poppler for thumbnails and put LibreOffice’s `soffice` on PATH for DOCX previews. A requested conversion that fails stops publication. Original Word files stay unchanged. Check page breaks in the target word processor.

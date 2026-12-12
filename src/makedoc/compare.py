@@ -43,16 +43,57 @@ def _claims(items: list[dict]) -> dict:
     return values
 
 
+def _first_difference(a, b) -> int:
+    return next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+
+
+def _focus(before: str, after: str) -> tuple[str, str]:
+    """Show the first actual difference, keeping the visible proof brief."""
+    offset = _first_difference(before, after)
+    start = max(0, min(offset - 55, max(len(before), len(after)) - 136))
+    if start and (space := before.find(" ", start - 1, start + 18)) >= 0:
+        start = space + 1
+
+    def excerpt(text):
+        end = start + 136
+        if end < len(text) and (space := text.rfind(" ", end - 18, end + 1)) >= 0:
+            end = space
+        return ("…" if start else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+
+    left, right = excerpt(before), excerpt(after)
+    if left == right:
+        return "", "Check the originals. The change falls outside the displayed text."
+    return left, right
+
+
+def _table_edit(a: dict, b: dict) -> tuple[str, str, str]:
+    left, right = a.get("row_index"), b.get("row_index")
+    if not left or not right:
+        return "", *_focus(a["text"], b["text"])
+    earlier, now = [r["sha256"] for r in left], [r["sha256"] for r in right]
+    pos = _first_difference(earlier, now)
+    # Compare positions, without assuming similar rows describe the same observation.
+    tail = _first_difference(earlier[pos:][::-1], now[pos:][::-1])
+    before = left[pos]["text"] if pos < len(left) - tail else ""
+    after = right[pos]["text"] if pos < len(right) - tail else ""
+    label = f" · first difference at row {pos + 1} (including headings)"
+    if len(left) != len(right):
+        label += f" · {len(left)} → {len(right)} rows"
+    return label, *_focus(before, after)
+
+
 def _bound_edits(old: dict, new: dict, add) -> set[tuple]:
     before, after = _claims(old["items"]), _claims(new["items"])
     replaced = set()
     for key in sorted(before.keys() | after.keys()):
         left, right = before[key], after[key]
-        if [i["text_sha256"] for i in left] == [i["text_sha256"] for i in right]:
+        a, b = [i["text_sha256"] for i in left], [i["text_sha256"] for i in right]
+        if a == b:
             continue
         label = " · ".join(key)
         values = lambda group: ", ".join(i["text"] or "mention" for i in group)
-        add("claim", label + " changed", values(left), values(right), right[0] if right else None,
+        pos = _first_difference(a, b)
+        add("claim", label + " changed", values(left), values(right), right[pos] if pos < len(right) else None,
             claim=next((k for k in key if k.startswith("C")), None))
         if len(left) == len(right) == 1 and left[0]["text"] and right[0]["text"]:
             replaced.add((left[0]["block"], right[0]["block"]))
@@ -84,8 +125,8 @@ def _passages(old: dict, new: dict, add, bound: set[tuple]) -> None:
                         and i["masked"] == j.get("masked")):
                     continue
                 if kind != "raw" and SequenceMatcher(None, i["text"], j["text"]).ratio() >= 0.55:
-                    summary = "Passage changed" if i["text"] != j["text"] else "Change beyond this excerpt"
-                    add("passage", summary, label(i), label(j), j)
+                    excerpts = _focus(i.get("comparison_text", label(i)), j.get("comparison_text", label(j)))
+                    add("passage", "Passage changed", *excerpts, j)
                     continue
             for i in a[start:end]:
                 add("unmatched", f"Earlier {kind} without a match", label(i), "")
@@ -110,7 +151,12 @@ def _objects(root: Path, previous: Snapshot, old: dict, new: dict, add) -> None:
         a, b = before[key], after[key]
         if a["text_sha256"] != b["text_sha256"]:
             what = {"image": "Caption", "math": "Equation", "table": "Table cells"}.get(kind, kind.capitalize())
-            add("object", f"{what} changed · #{identifier}", a["text"], b["text"], b)
+            if kind == "table":
+                where, left, right = _table_edit(a, b)
+            else:
+                where = ""
+                left, right = _focus(a.get("comparison_text", a["text"]), b.get("comparison_text", b["text"]))
+            add("object", f"{what} changed · #{identifier}{where}", left, right, b)
         if kind == "heading" and a["level"] != b["level"]:
             add("heading", f"Heading level changed · #{identifier}", a["level"], b["level"], b)
         if kind == "table" and a.get("caption_sha256") != b.get("caption_sha256"):

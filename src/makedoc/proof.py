@@ -32,6 +32,12 @@ def _short(value: str, length: int = 140) -> str:
     return value if len(value) <= length else value[:length - 1].rstrip() + "…"
 
 
+def _context(value: str, limit: int = 512) -> str:
+    """Bound the private comparison index while retaining the end of a long passage."""
+    value = " ".join(value.split())
+    return value if len(value) <= limit * 2 else value[:limit] + " … " + value[-limit:]
+
+
 def _file_name(index: int, stem: str, fmt: str) -> str:
     slug = re.sub("[^A-Za-z0-9_-]+", "-", stem).strip("-_")[:70] or "document"
     return f"files/{index:03d}-{slug}.{fmt}"
@@ -76,6 +82,8 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
             "page": next(iter(pages)) if len(pages) == 1 else None,
             "text": _short(text), "text_sha256": digest(text),
         }
+        if kind in ("paragraph", "heading", "image", "math") and len(text) > 140:
+            entry["comparison_text"] = _context(text)
         if kind == "link":
             entry.update(target=item["target"], via=item["attrs"].get("from", ""), classes=item["classes"])
         if kind == "heading":
@@ -95,6 +103,10 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
             excerpt = " · ".join(" | ".join(row) for row in item["rows"][:4]).replace("\ufffc", "…")
             entry.update(rows=len(item["rows"]), text_sha256=fingerprint(item["rows"]),
                          text=_short(excerpt), caption=_short(caption), caption_sha256=digest(caption))
+            if entry["id"]:
+                entry["row_index"] = [{"sha256": fingerprint(row),
+                                       "text": _context(" | ".join(row).replace("\ufffc", "…"), 160)}
+                                      for row in item["rows"]]
         if kind == "image":
             path = Path(item["path"])
             entry.update(alt=item["alt"], width=item["width"], artwork_sha256=inputs.get(path),

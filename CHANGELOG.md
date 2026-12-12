@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Focus revision excerpts on the first visible difference. Point to the affected row of a named table and the changed occurrence of a repeated bound value.
+
 - Show a runnable export command in each packet proof and after verification. Explain unexpected office lock files and Finder metadata without printing their names.
 
 - Start new projects with an authored and a blind profile, working reviewer and editor packets, and private output folders in a new `.gitignore`. Refuse to initialise through linked destinations.

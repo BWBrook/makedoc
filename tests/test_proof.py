@@ -221,6 +221,41 @@ def test_changed_value_artwork_numbering_record_and_omitted_profile(tmp_path):
 
 
 @needs_pdf
+def test_compared_excerpts_reach_a_late_sign_change_in_prose_and_a_numbered_table(tmp_path):
+    text = ("# Winter surveys\n\n## Results\n\n"
+            "We followed the same route at each station throughout the survey period. "
+            "The winter observations were restricted to the sites without any recent construction, "
+            "and the net difference across all sites was −0.58 mm.\n\n"
+            "::: {#tbl-late .numbered}\n\n| Station | Net change (mm) |\n|:--------|----------------:|\n"
+            + "".join(f"| S{i} | {i}.5 |\n" for i in range(1, 10))
+            + "| S10 | −0.58 |\n\n: Changes by site.\n\n:::\n")
+    manuscript(tmp_path, text)
+    args = ["verify", "-c", str(tmp_path / "build.yaml"), "--proof"]
+    original, revised = tmp_path / "a", tmp_path / "b"
+    assert main([*args, str(original)]) == 0
+    (tmp_path / "main.md").write_text(text.replace("−0.58", "0.58"))
+    assert main([*args, str(revised), "--against", str(original)]) == 0
+    table, passage = load_snapshot(revised).details["changes"]
+    assert "row 11 (including headings)" in table["summary"]
+    assert (table["before"], table["after"]) == ("S10 | −0.58", "S10 | 0.58")
+    assert passage["before"].endswith("was −0.58 mm.") and passage["after"].endswith("was 0.58 mm.")
+    assert passage["before"].replace("−", "") == passage["after"]
+    assert "−0.58" in (revised / "index.html").read_text()
+
+
+def test_a_row_added_in_the_middle_is_not_paired_with_the_next_station():
+    from makedoc.compare import _table_edit
+
+    def rows(*names):
+        return {"row_index": [{"text": row, "sha256": fingerprint(row)} for row in names]}
+
+    a, b = rows("Site", "A", "C"), rows("Site", "A", "B", "C")
+    where, before, after = _table_edit(a, b)
+    assert "row 3" in where and (before, after) == ("", "B")
+    assert _table_edit(b, a)[1:] == ("B", "")
+
+
+@needs_pdf
 def test_identity_and_output_roles_count_even_with_no_new_text(tmp_path, proof_copy):
     from copy import deepcopy
     from makedoc.compare import compare
@@ -294,3 +329,14 @@ def test_office_profile_is_disposable_and_missing_output_fails(tmp_path, monkeyp
     assert calls[0][1] == calls[1][1] and calls[1][1].startswith("-env:UserInstallation=file:")
     assert "--headless" in calls[1] and "--convert-to" in calls[1]
     assert not Path(calls[1][calls[1].index("--outdir") + 1]).exists()
+
+
+def test_a_repeated_binding_locates_the_first_changed_occurrence():
+    from makedoc.compare import _bound_edits
+
+    def doc(*values):
+        return {"items": [{"kind": "claim", "keys": ["C01", "V003"], "block": n, "text": value,
+                           "text_sha256": fingerprint(value)} for n, value in enumerate(values, 1)]}
+    edits = []
+    _bound_edits(doc("42", "42"), doc("42", "43"), lambda *args, **kw: edits.append(args))
+    assert len(edits) == 1 and edits[0][4]["block"] == 2
