@@ -10,6 +10,14 @@
 - Detect excess pipe-table cells before parsing. Lint also checks short rows against the separator. Improve Unicode citekeys and share code and comment handling across lint, citation checks and review markup.
 - Check every source boundary, protect occupied placeholders and preserve captions across Markdown hard breaks. Correct the previous anonymity guidance. See [migration notes](MIGRATING.md).
 
+### Submission checks and layout
+
+- Add `makedoc verify` to lint sources, audit parsed citations, strictly build both formats, check PDF pages and link destinations, check DOCX bookmarks, media and drawing dimensions, and validate the installed files and manifest before releasing backups. Verified manifests include counts and anonymous mode. PDF inspection uses `pypdf`.
+- Add `verify --anonymous` to reject profile author data and identifying metadata in the parsed manuscript, PDF information and XMP, and DOCX properties. Existing authored builds retain their metadata.
+- Warn on incorrect numeric figure links, absent or repeated figure targets, duplicate supplementary numbers and final TeX overflow greater than 1 pt. DOCX-only builds also check figure links. Check excess cells outside `lint_sources` during `check`.
+- Scale DOCX drawings in both dimensions, reserve caption space and bind the correct image and caption in either order. Start line numbering at 1 and restart at level-one headings in section mode. Document the existing PDF and Word spacing multipliers.
+- Rank CSL matches across local and remote sources. Show style IDs, require `--style-id` for weak or ambiguous results, honour `--force` and validate downloads before replacement. Record local independent parents and warn on remote ones. See [migration notes](MIGRATING.md).
+
 ## 2.0.1 (2026-11-20)
 
 ### Fixed

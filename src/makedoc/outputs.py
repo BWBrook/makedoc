@@ -47,7 +47,8 @@ def check_destinations(inputs: Iterable[Path], targets: Iterable[tuple[Path, str
             raise ValueError(f"Refusing to replace {label} at {path}: expected a regular file.")
 
 
-def publish(files: dict[Path, Path], check_inputs: Callable[[], None]) -> None:
+def publish(files: dict[Path, Path], check_inputs: Callable[[], None],
+            check_outputs: Callable[[], None] | None = None) -> None:
     """Lock each physical output directory once, in a consistent order across writers."""
     directories = {}
     for parent in {p.parent for p in files}:
@@ -59,10 +60,11 @@ def publish(files: dict[Path, Path], check_inputs: Callable[[], None]) -> None:
             fd = os.open(directories[key], os.O_RDONLY)
             locks.callback(os.close, fd)
             fcntl.flock(fd, fcntl.LOCK_EX)
-        _replace(files, check_inputs)
+        _replace(files, check_inputs, check_outputs)
 
 
-def _replace(files: dict[Path, Path], check_inputs: Callable[[], None]) -> None:
+def _replace(files: dict[Path, Path], check_inputs: Callable[[], None],
+             check_outputs: Callable[[], None] | None) -> None:
     """Prepare sibling copies before replacing any destination. Undo a failed replacement."""
     scratch: dict[Path, Path] = {}
     replaced: list[Path] = []
@@ -81,6 +83,8 @@ def _replace(files: dict[Path, Path], check_inputs: Callable[[], None]) -> None:
         for target in files:
             os.replace(scratch[target.parent] / target.name, target)
             replaced.append(target)
+        if check_outputs:
+            check_outputs()
     except BaseException:
         for target in reversed(replaced):
             backup = scratch[target.parent] / "previous" / target.name

@@ -21,7 +21,7 @@ Run makedoc with [uv](https://docs.astral.sh/uv/), pinned to a release, with not
 uvx --from git+https://github.com/BWBrook/makedoc@v2.0.1 makedoc --version
 ```
 
-The examples below write `makedoc` for that prefix. To put the command on your PATH instead:
+The examples below write `makedoc` for that prefix. The new `verify` command and CSL selection rules are available on the development branch. Run `uv run makedoc` in this checkout or replace `v2.0.1` in the command above with the commit you have tested. To put a release on your PATH:
 
 ```bash
 uv tool install git+https://github.com/BWBrook/makedoc@v2.0.1
@@ -54,12 +54,13 @@ Every command that reads a config takes `-c PATH` (default `settings/build.yaml`
 | --- | --- |
 | `makedoc build` | Builds PDF and DOCX and writes a build manifest. `--pdf` or `--docx` builds one format. `--strict` turns warnings into a failing exit code. `--workdir DIR` keeps the intermediate files (`prepared.md`, `resolved.json`, `layout.tex`, LaTeX logs). |
 | `makedoc check` | Validates the config, lints the sources and audits citations against the bibliography. Does not build. |
+| `makedoc verify` | Checks the sources, strictly builds both formats and checks the submission files and hashes. Accepts `--workdir DIR` and `--anonymous`. |
 | `makedoc profiles` | Lists the profiles in a config. |
 | `makedoc show` | Prints a profile with every path and default resolved. |
 | `makedoc init [DIR]` | Writes the starter layout. Refuses to overwrite files. |
 | `makedoc doctor` | Checks Pandoc, xelatex and the LaTeX packages makedoc uses. |
 | `makedoc csl search JOURNAL` | Lists matching citation styles, local and from the Zotero style repository. |
-| `makedoc csl fetch JOURNAL` | Downloads the best match into `./csl` (or `--dest DIR`). |
+| `makedoc csl fetch JOURNAL` | Uses a local style or downloads an exact match to `./csl` (or `--dest DIR`). Choose a specific result with `--style-id ID`. Use `--force` to refresh from the repository. |
 
 Exit codes: 0 on success, 1 when a check or build fails.
 
@@ -112,6 +113,22 @@ profiles:
 
 A top-level `common:` key can hold a YAML anchor shared by several profiles (`<<: *common`). Local overrides are allowed. Unknown profile keys and duplicate explicit YAML keys are errors. Margins must be finite and leave a positive text area. Use unquoted `true` or `false` for an author's `corresponding` flag.
 
+`line_numbering: section` restarts at each level-one heading (`#`). In DOCX, makedoc inserts continuous sections at those headings. The spacing presets preserve existing PDF pagination. Use the table when a journal specifies a literal baseline multiplier.
+
+| `line_spacing` | PDF `\linespread` | Word line spacing |
+| --- | ---: | ---: |
+| `single` | 1 | 1 |
+| `1.1` | 1.05 | 1.1 |
+| `1.25` | 1.125 | 1.25 |
+| `1.5` | 1.25 | 1.5 |
+| `2` | 2 | 2 |
+
+### Choosing a citation style
+
+`makedoc csl search "Ecology Letters"` lists the title and ID of each match. Fetch ranks an exact normalised ID first, then an exact title, across the local directories and the Zotero index. The local file wins on equal quality. A fuzzy or ambiguous result needs a choice, for example `makedoc csl fetch "Ecology" --style-id ecology-letters`. `--force` requires a remote match. A failed download or mismatched style ID leaves an existing file in place.
+
+Some styles delegate to an `independent-parent`. Keep the parent file locally too. Point the link's `href` at the local file, using an absolute path or a path relative to the directory where you run makedoc. That is where Pandoc looks. A remote parent raises a warning and stops a strict build before citation processing.
+
 ## What the build does to the sources
 
 - **Authors.** With `author_metadata` set, an author block with superscript affiliations replaces `<div id="authors"></div>`, or follows the first `# Title` heading if that placeholder is absent. A page break follows it. Omitting this setting does not anonymise the files. Manuscript metadata can identify authors in both formats.
@@ -121,7 +138,8 @@ A top-level `common:` key can hold a YAML anchor shared by several profiles (`<<
   - `captions_page`: a Figure Captions page lists every caption, then each figure follows on its own page with its label only.
   - `inline`: all figures are gathered at `<div id="figures"></div>`.
   - `in_place`: each figure stays where it is written.
-  - Each figure has one label and its caption and image share a page. Only top-level figures are arranged; an image inside a fenced div is left to Pandoc. A PDF image is embedded as it is in the PDF and converted to PNG for the DOCX.
+  - Each arranged figure has one label. DOCX fitting preserves aspect ratio, limits both dimensions and reserves estimated space for the caption above or below the image. Check long captions in your word processor. An image inside a fenced div is left to Pandoc. A PDF image is embedded as it is in the PDF and converted to PNG for the DOCX.
+  - A build warns when a numeric link such as `[Fig. 2](#fig-one)` or `[S1](#fig-sites-s1)` disagrees with its label, when a figure target is missing or repeated, or when supplementary numbers repeat. Descriptive links and panel references stay as written.
 - **LaTeX additions.** `header-includes` in a source file's YAML metadata is added to the preamble after makedoc's layout.
 - **Unicode.** Greek letters, relations, arrows and Unicode sub- and superscripts typed in body text are rendered through LaTeX fallbacks when the PDF font lacks them. If any character still has no glyph, the build fails and names it; nothing is dropped silently. Code spans use the monospace font and get no fallback.
 - **Images.** A 16-bit PNG with an alpha channel fails the PDF build, because xelatex would embed it fully transparent. Re-save it as 8-bit.
@@ -143,7 +161,13 @@ A top-level `common:` key can hold a YAML anchor shared by several profiles (`<<
 
 Bibliography entries nobody cites are counted but do not fail.
 
-`makedoc build` permits unfinished citations in drafts. It always validates the bibliography and rejects excess table cells that Pandoc would discard, even outside `lint_sources`. It reports warnings such as an undefined PDF figure link, and `--strict` makes warnings fail. A missing local figure image fails the build. `makedoc check` does not open images.
+`makedoc build` permits unfinished citations in drafts. It always validates the bibliography and rejects excess table cells that Pandoc would discard, even outside `lint_sources`. A missing local figure image fails the build. `makedoc check` does not open images. The build warns on horizontal or vertical overflow greater than 1 pt in the final TeX log. Use `--workdir DIR` to inspect the surrounding text in `DIR/latex/input.log`. Line numbers in that log refer to generated TeX. `--strict` rejects warnings.
+
+### Before submission
+
+Run `makedoc verify -p NAME`. It lints the sources, uses Pandoc's parsed citation keys with source locations where available, then builds PDF and DOCX strictly. It checks PDF pages and internal link destinations, DOCX bookmarks, embedded files and drawing dimensions. It compares the installed outputs with the manifest hashes while it can still restore the previous files. The manifest records the page, drawing and internal link counts. External URLs are not tested.
+
+For blinded review, run `makedoc verify -p NAME --anonymous` on a profile without `author_metadata`. This rejects known identifying fields in manuscript metadata, PDF document information and XMP, and DOCX core, custom and application properties. It reports the field without printing its value. It does not redact files. Inspect both documents yourself, including the text, images, acknowledgements and file names. Send only the reviewed submission files. Manifests and work directories contain local paths.
 
 ## Reproducibility
 
@@ -157,6 +181,7 @@ Pin makedoc by release tag, as in the `uvx` command above, or by commit hash for
 git clone git@github.com:BWBrook/makedoc.git && cd makedoc
 uv run pytest -q                                              # unit and end-to-end tests
 uv run makedoc build -c testbed/settings/build.yaml --all     # build the fixture
+uv run makedoc verify -c testbed/settings/build.yaml --all    # strict build and output checks
 ```
 
 `testbed/` is a synthetic manuscript used as the regression fixture. [AGENTS.md](AGENTS.md) describes how the repository is organised and what to run after a change. [docs/makedoc_primer_for_agents.md](docs/makedoc_primer_for_agents.md) is the guide for an agent setting up or maintaining a manuscript repository that builds with makedoc.

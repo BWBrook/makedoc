@@ -182,7 +182,7 @@ class NormalizeDocxStylesTests(unittest.TestCase):
         self.assertEqual(line_numbering.attrib[LINE_NUMBERING_RESTART_ATTR], "newPage")
         self.assertEqual(line_numbering.attrib[LINE_NUMBERING_COUNTBY_ATTR], "1")
         self.assertEqual(line_numbering.attrib[LINE_NUMBERING_DISTANCE_ATTR], "360")
-        self.assertEqual(line_numbering.attrib[LINE_NUMBERING_START_ATTR], "1")
+        self.assertNotIn(LINE_NUMBERING_START_ATTR, line_numbering.attrib)
 
     def test_normalize_line_numbering_removes_existing_settings_when_disabled(self) -> None:
         document_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -349,16 +349,18 @@ class NormalizeDocxStylesTests(unittest.TestCase):
             self.assertIsNotNone(kept.find("w:r/w:br[@w:type='page']", NS))
         self.assertIsNone(children[4].find("w:pPr/w:pageBreakBefore", NS))
 
-    def test_caption_paragraph_is_kept_with_a_following_image_paragraph(self) -> None:
+    def test_only_marked_captions_pair_with_their_own_drawings(self) -> None:
         drawing = '<w:p><w:r><w:drawing/></w:r></w:p>'
         children = self._layout(
-            f'<w:p><w:r><w:t>Fig. 1. Caption.</w:t></w:r></w:p>{drawing}'
-            f'<w:p><w:r><w:t>Body.</w:t></w:r></w:p>'
-            f'{drawing}<w:p><w:r><w:t>Fig. 2. Bottom caption.</w:t></w:r></w:p>'
+            '<w:p><w:r><w:rPr><w:rStyle w:val="MakedocCaptionTop"/></w:rPr>'
+            f'<w:t>Fig. 1. Caption.</w:t></w:r></w:p>{drawing}'
+            '<w:p><w:r><w:t>Fig. 2. in running text.</w:t></w:r></w:p>'
+            f'{drawing}<w:p><w:r><w:rPr><w:rStyle w:val="MakedocCaptionBottom"/><w:b/></w:rPr>'
+            '<w:t>Fig. 2.</w:t></w:r></w:p>'
             f'<w:p><w:r><w:t>Text</w:t></w:r><w:r><w:drawing/></w:r></w:p>'
         )
         keep = [child.find("w:pPr/w:keepNext", NS) is not None for child in children[:-1]]
-        self.assertEqual(keep, [True, False, True, False, False, False])
+        self.assertEqual(keep, [True, False, False, True, False, False])
 
     @unittest.skipUnless(shutil.which("pandoc"), "Pandoc required for DOCX round-trip fixture")
     def test_docx_round_trip_preserves_math_links_alt_and_custom_user_metadata(self) -> None:

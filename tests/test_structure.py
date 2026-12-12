@@ -274,3 +274,29 @@ def test_markdown_hard_break_between_images_keeps_both_captions(tmp_path: Path) 
     assert [(f.id, f.label, f.caption) for f in figures] == [
         ("fig-x", "Fig. 1.", "First."), ("fig-y", "Fig. 2.", "Second."),
     ]
+
+
+@pytest.mark.parametrize("placement", ["in_place", "pages", "captions_page"])
+def test_figure_links_use_the_arranged_number_without_rewriting_text(tmp_path: Path, placement: str) -> None:
+    resolved = resolve(manuscript(tmp_path, (
+        "# Survey\n\n[Fig. 1](#fig-map), [**2**](#fig-count), [S3](#fig-other-s2), "
+        "[Figure S2](#fig-other-s2), [survey map](#fig-map), [1](#fig-missing).\n\n"
+        f"![Counts.]({FIG}){{#fig-count}}\n\n![Area.]({FIG}){{#fig-map}}\n\n"
+        f"![Other.]({FIG}){{#fig-other-s2}}\n"
+    ), figures={"placement": placement}))
+    assert resolved.warnings == [
+        'figure link #fig-map reads "Fig. 1", expected Fig. 2.',
+        'figure link #fig-count reads "2", expected Fig. 1.',
+        'figure link #fig-other-s2 reads "S3", expected Fig. S2.',
+        'missing figure target #fig-missing for link "1"',
+    ]
+    assert text(nodes(resolved.blocks, "Link")[0]["c"][1]) == "Fig. 1"
+
+
+def test_figure_targets_and_supplement_numbers_must_be_distinct(tmp_path: Path) -> None:
+    result = resolve(manuscript(tmp_path, (
+        f"![One.]({FIG}){{#fig-a}}\n\n![Two.]({FIG}){{#fig-a}}\n\n"
+        f"![Other.]({FIG}){{#fig-b-s1}}\n\n![Another.]({FIG}){{#fig-c-s1}}"
+    )))
+    assert "multiple figures have the same target #fig-a" in result.warnings
+    assert "multiple figures are labelled Fig. S1." in result.warnings

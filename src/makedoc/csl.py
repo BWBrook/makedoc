@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -16,6 +18,7 @@ from typing import Any
 
 ZOTERO_STYLE_INDEX_URL = "https://www.zotero.org/styles-files/styles.json"
 REQUEST_HEADERS = {"User-Agent": "makedoc"}
+EXACT_TITLE = 115
 
 
 @dataclass(frozen=True)
@@ -29,8 +32,8 @@ class Candidate:
 
 
 def normalize(text: str) -> str:
-    cleaned = text.lower().replace("&", "and")
-    cleaned = re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
+    cleaned = text.casefold().replace("&", "and")
+    cleaned = re.sub(r"[\W_]+", "-", cleaned).strip("-")
     return cleaned
 
 
@@ -48,7 +51,7 @@ def score_candidate(journal: str, *, name: str, title: str) -> int:
     if query_norm == name_norm:
         return 120
     if query_norm == title_norm:
-        return 115
+        return EXACT_TITLE
     if query_norm in name_norm:
         return 100
     if query_norm in title_norm:
@@ -56,19 +59,29 @@ def score_candidate(journal: str, *, name: str, title: str) -> int:
 
     overlap = max(len(query_tokens & name_tokens), len(query_tokens & title_tokens))
     if overlap:
-        return 70 + overlap * 8
+        return min(94, 70 + overlap * 8)
     return 0
 
 
-def try_read_csl_title(path: Path) -> str:
+def _read_style(source: Path | bytes) -> ET.Element:
     try:
-        root = ET.parse(path).getroot()
-        for elem in root.iter():
-            if elem.tag.endswith("title") and elem.text and elem.text.strip():
-                return elem.text.strip()
-    except (ET.ParseError, OSError):
-        pass
-    return path.stem
+        root = ET.parse(source).getroot() if isinstance(source, Path) else ET.fromstring(source)
+    except (ET.ParseError, LookupError) as exc:
+        raise ValueError(f"Invalid CSL XML: {exc}") from exc
+    if root.tag not in ("style", "{http://purl.org/net/xbiblio/csl}style"):
+        raise ValueError("Expected a CSL style document.")
+    return root
+
+
+def _style_id(root: ET.Element, fallback: str) -> str:
+    identifier = (root.findtext("{*}info/{*}id") or "").strip()
+    return identifier.rstrip("/").rsplit("/", 1)[-1] or fallback
+
+
+def independent_parent(path: Path) -> str | None:
+    """Return a dependent style's parent reference exactly as passed to citeproc."""
+    link = _read_style(path).find('{*}info/{*}link[@rel="independent-parent"]')
+    return link.get("href") if link is not None else None
 
 
 def find_local_candidates(journal: str, search_dirs: list[str]) -> list[Candidate]:
@@ -84,14 +97,20 @@ def find_local_candidates(journal: str, search_dirs: list[str]) -> list[Candidat
             if resolved in seen:
                 continue
             seen.add(resolved)
-            title = try_read_csl_title(csl_file)
-            score = score_candidate(journal, name=csl_file.stem, title=title)
+            try:
+                style = _read_style(csl_file)
+            except (ValueError, OSError) as exc:
+                print(f"Skipping {csl_file}: {exc}", file=sys.stderr)
+                continue
+            name = _style_id(style, csl_file.stem)
+            title = (style.findtext("{*}info/{*}title") or "").strip() or csl_file.stem
+            score = score_candidate(journal, name=name, title=title)
             if score <= 0:
                 continue
             candidates.append(
                 Candidate(
                     score=score,
-                    name=csl_file.stem,
+                    name=name,
                     title=title,
                     href="",
                     source="local",
@@ -99,7 +118,7 @@ def find_local_candidates(journal: str, search_dirs: list[str]) -> list[Candidat
                 )
             )
 
-    candidates.sort(key=lambda item: (-item.score, item.name))
+    candidates.sort(key=lambda item: (-item.score, item.name, item.path))
     return candidates
 
 
@@ -139,7 +158,9 @@ def find_remote_candidates(
         name = style.get("name")
         title = style.get("title")
         href = style.get("href")
-        if not isinstance(name, str) or not isinstance(title, str) or not isinstance(href, str):
+        if not all(isinstance(field, str) and field for field in (name, title, href)):
+            continue
+        if Path(name).name != name or name in {".", ".."}:
             continue
         score = score_candidate(journal, name=name, title=title)
         if score <= 0:
@@ -171,21 +192,31 @@ def print_candidate_list(header: str, candidates: list[Candidate], max_results: 
         print(f"  {idx}. {cand.title} [{cand.name}] -> {cand.href} (score={cand.score})")
 
 
-def choose_best(local: list[Candidate], remote: list[Candidate]) -> Candidate | None:
-    if local:
-        return local[0]
-    if remote:
-        return remote[0]
-    return None
+def choose_best(local: list[Candidate], remote: list[Candidate], style_id: str | None) -> Candidate:
+    candidates = local + remote
+    if style_id is not None:
+        matches = [c for c in candidates if c.name == style_id]
+        if not matches:
+            raise ValueError(f"No CSL style with ID {style_id!r}.")
+    else:
+        best = max((c.score for c in candidates), default=0)
+        if best < EXACT_TITLE:
+            raise ValueError("No exact CSL match.")
+        matches = [c for c in candidates if c.score == best]
+
+    preferred = [c for c in matches if c.source == "local"] or matches
+    if len(preferred) > 1:
+        ids = sorted({c.name for c in preferred})
+        if len(ids) == 1:
+            raise ValueError(f"Multiple copies of CSL ID {ids[0]!r}. Narrow the search with --dir.")
+        raise ValueError(f"Ambiguous CSL match: {', '.join(ids)}.")
+    return preferred[0]
 
 
 def download_csl(url: str) -> bytes:
     request = urllib.request.Request(url, headers=REQUEST_HEADERS)
     with urllib.request.urlopen(request, timeout=30) as response:
-        payload = response.read()
-    if b"<style" not in payload:
-        raise ValueError("Downloaded content did not look like CSL XML.")
-    return payload
+        return response.read()
 
 
 def cmd_search(args: Any) -> int:
@@ -199,6 +230,8 @@ def cmd_search(args: Any) -> int:
     print(f"Journal query: {args.journal}")
     print_candidate_list("Local matches:", local, args.max_results)
     print_candidate_list("Remote matches:", remote, args.max_results)
+    if local or remote:
+        print(f"Choose a bracketed ID with makedoc csl fetch {shlex.quote(args.journal)} --style-id ID")
 
     if remote_err:
         print(f"\nRemote index warning: {remote_err}")
@@ -207,63 +240,53 @@ def cmd_search(args: Any) -> int:
 
 
 def cmd_source(args: Any) -> int:
-    local = find_local_candidates(args.journal, args.search_dir)
-    remote: list[Candidate] = []
-    remote_err: str | None = None
-
-    if not args.local_only:
-        remote, remote_err = find_remote_candidates(
-            args.journal,
-            cache_file=Path(args.cache_file),
-            ttl_hours=args.cache_ttl_hours,
-        )
-
-    selected = choose_best(local, remote)
-    if selected is None:
-        print(f"No CSL match found for journal query: {args.journal}", file=sys.stderr)
-        if remote_err:
-            print(f"Remote index error: {remote_err}", file=sys.stderr)
-        return 1
-
-    if selected.source == "local":
-        if selected.path is None:
-            print("Internal error: local candidate missing path.", file=sys.stderr)
-            return 1
-        resolved_path = selected.path
-        if args.path_only:
-            print(resolved_path)
-        else:
-            print(f"Resolved local CSL: {resolved_path}")
-            print(f"Title: {selected.title}")
-        return 0
-
-    if args.local_only:
-        print("No local CSL match found and --local-only was requested.", file=sys.stderr)
-        return 1
-
-    dest_dir = Path(args.dest_dir)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    filename = args.filename or f"{selected.name}.csl"
-    destination = dest_dir / filename
-
-    if destination.exists() and not args.force:
-        if args.path_only:
-            print(destination)
-        else:
-            print(f"Destination exists, reusing: {destination}")
-            print(f"Matched remote style: {selected.title} ({selected.href})")
-        return 0
-
+    query = args.style_id if args.style_id is not None else args.journal
+    local = [] if args.force else find_local_candidates(query, args.search_dir)
+    remote, remote_err = find_remote_candidates(query, Path(args.cache_file), args.cache_ttl_hours)
+    if remote_err:
+        print(f"Remote index warning: {remote_err}", file=sys.stderr)
     try:
-        payload = download_csl(selected.href)
-    except (ValueError, urllib.error.URLError, TimeoutError) as exc:
-        print(f"Failed to download CSL style '{selected.href}': {exc}", file=sys.stderr)
+        selected = choose_best(local, remote, args.style_id)
+    except ValueError as exc:
+        print(
+            f"{exc} Run makedoc csl search {shlex.quote(args.journal)} "
+            "and pass --style-id ID to fetch.",
+            file=sys.stderr,
+        )
         return 1
 
-    destination.write_bytes(payload)
-    if args.path_only:
-        print(destination)
+    if selected.path is not None:
+        path = selected.path
+        print(f"Resolved local CSL: {path}")
     else:
-        print(f"Downloaded CSL to: {destination}")
-        print(f"Matched remote style: {selected.title} ({selected.href})")
+        path = Path(args.dest_dir) / f"{selected.name}.csl"
+        if path.exists() and not args.force:
+            if _style_id(_read_style(path), path.stem) != selected.name:
+                raise ValueError(f"{path} contains a different style. Use --force to replace it.")
+            print(f"Destination exists, reusing: {path}")
+        else:
+            try:
+                payload = download_csl(selected.href)
+                received = _style_id(_read_style(payload), "")
+                if not received:
+                    raise ValueError(f"Missing CSL style ID for {selected.name!r}.")
+                if received != selected.name:
+                    raise ValueError(f"Expected style ID {selected.name!r}, received {received!r}.")
+            except (ValueError, OSError) as exc:
+                raise ValueError(f"Failed to download CSL style {selected.href}: {exc}") from exc
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+                staged = Path(tmp) / path.name
+                staged.write_bytes(payload)
+                staged.replace(path)
+            print(f"Downloaded CSL to: {path}")
+
+    print(f"Style: {selected.title} [{selected.name}]")
+    parent = independent_parent(path)
+    if parent:
+        print(
+            f"Warning: this style depends on {parent}. Pin the parent locally "
+            "and update the independent-parent link for reproducible builds.",
+            file=sys.stderr,
+        )
     return 0

@@ -11,18 +11,21 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import yaml
 
+from .csl import independent_parent
 from .docx import normalize_docx
 from .layout import render_layout
-from .lint import lint_tables
+from .lint import check_sources, lint_tables
 from .manifest import InputFile, manifest_path, manuscript_git, profile_inputs, write_manifest
 from .outputs import check_destinations, destinations, publish
 from .prepare import prepare_markdown, structure_metadata
 from .profile import Profile
 from .refs import load_bibliography_keys
 from .report import collect_warnings, warn
+from .verify import check_source_metadata, verify_installed, verify_outputs
 
 PANDOC_FROM = "markdown+yaml_metadata_block+tex_math_dollars+tex_math_single_backslash"
 PDF_ENGINE = "xelatex"
@@ -34,6 +37,7 @@ STRUCTURE_FILTER = FILTERS / "structure.lua"
 UNICODE_FILTER = FILTERS / "unicode_fallback.lua"
 FILTER_ERROR_PREFIX = "[makedoc-error] "
 MISSING_CHARACTER_RE = re.compile(r"Missing character: There is no (\S+) \((U\+[0-9A-F]+)\)")
+OVERFULL_RE = re.compile(r"^Overfull \\[hv]box \(([\d.]+)pt too (?:wide|high)\).*$", re.MULTILINE)
 
 
 class BuildError(Exception):
@@ -144,6 +148,13 @@ def invisible_pngs(paths: list[Path]) -> list[Path]:
     return found
 
 
+def _overflow_warnings(log: str) -> list[str]:
+    return list(dict.fromkeys(
+        f"{match[0].strip()} (see latex/input.log with --workdir)"
+        for match in OVERFULL_RE.finditer(log) if float(match[1]) > 1
+    ))
+
+
 def _build_pdf(profile: Profile, resolved: Path, work: Path) -> tuple[Path, list[str]]:
     bad = invisible_pngs(document_images(resolved))
     if bad:
@@ -173,6 +184,8 @@ def _build_pdf(profile: Profile, resolved: Path, work: Path) -> tuple[Path, list
     warnings: list[str] = []
     for _ in range(PDF_PASSES):
         warnings = _run_pandoc(args, "PDF")
+    log = (latex_dir / "input.log").read_text(encoding="utf-8", errors="replace")
+    warnings.extend(_overflow_warnings(log))
 
     missing = sorted({m.group(1) + " " + m.group(2) for w in warnings if (m := MISSING_CHARACTER_RE.search(w))})
     if missing:
@@ -244,14 +257,67 @@ class _Job:
     tex_files: set[Path] = field(default_factory=set)
 
 
-def _prepare(profile: Profile, config: InputFile, work: Path, keep: Path | None) -> _Job:
+def _style_inputs(style: Path, inputs: list[InputFile], strict: bool) -> list[str]:
+    seen = {style.resolve()}
+    while parent := independent_parent(style):
+        # Pandoc resolves a relative independent-parent href from its working directory.
+        url = urlsplit(parent)
+        if url.scheme not in ("", "file") or url.netloc:
+            message = f"CSL {style} depends on {parent}. Pin its independent-parent to a local file."
+            if strict:
+                raise BuildError(message)
+            return [message]
+        style = Path(unquote(url.path)).absolute()
+        if style.resolve() in seen:
+            raise BuildError(f"Circular CSL independent-parent at {style}.")
+        if not style.is_file():
+            raise BuildError(f"Missing local CSL independent-parent: {style}.")
+        seen.add(style.resolve())
+        inputs.append(InputFile.capture(style))
+    return []
+
+
+def _parsed_citations(document: dict) -> set[str]:
+    keys = set()
+
+    def visit(node: object) -> None:
+        if isinstance(node, dict):
+            if node.get("t") == "Cite":
+                keys.update(item["citationId"] for item in node["c"][0])
+            for value in node.values():
+                visit(value)
+        elif isinstance(node, list):
+            for child in node:
+                visit(child)
+
+    visit(document)
+    return keys - {"*"}
+
+
+def _prepare(profile: Profile, config: InputFile, work: Path, keep: Path | None, *,
+             strict: bool, verify: bool, anonymous: bool) -> _Job:
     work.mkdir()
-    inputs = [config, *(InputFile.capture(path) for path in profile_inputs(profile))]
-    load_bibliography_keys(Path(profile.bibliography))
-    problems = lint_tables([Path(path) for path in profile.manuscript_sources])
-    if problems:
-        raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
+    if anonymous and profile.author_metadata:
+        raise BuildError("Anonymous submission: remove author_metadata from this profile.")
+    paths = profile_inputs(profile)
+    if verify:
+        paths.extend(Path(path) for path in profile.lint_sources)
+    inputs = [config, *(InputFile.capture(path) for path in dict.fromkeys(paths))]
+    style_warnings = _style_inputs(Path(profile.csl), inputs, strict) if profile.csl else []
+    if not verify:
+        load_bibliography_keys(Path(profile.bibliography))
+        problems = lint_tables([Path(path) for path in profile.manuscript_sources])
+        if problems:
+            raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
     resolved, warnings = _resolve(profile, work)
+    warnings.extend(style_warnings)
+    if verify:
+        document = json.loads(resolved.read_bytes())
+        if anonymous:
+            check_source_metadata(document["meta"])
+        errors, _ = check_sources(profile, _parsed_citations(document))
+        if errors:
+            raise BuildError("\n".join(errors))
     inputs.extend(InputFile.capture(path) for path in document_images(resolved))
     return _Job(profile, work, keep, inputs, warnings)
 
@@ -335,8 +401,14 @@ def build_profiles(
     workdir: Path | None = None,
     *,
     strict: bool = False,
+    verify: bool = False,
+    anonymous: bool = False,
 ) -> list[BuildResult]:
     """Render privately, then install the selected outputs and their receipts as one set."""
+    if anonymous and not verify:
+        raise BuildError("Use verify --anonymous to check the submission metadata.")
+    if verify:
+        formats, strict = FORMATS, True
     require_tools(formats)
     started = time.time_ns()
     targets = destinations(profiles, formats)
@@ -355,7 +427,8 @@ def build_profiles(
                     if Path(profile.name).name != profile.name or profile.name == "..":
                         raise BuildError(f"Unsafe work directory name for profile {profile.name!r}.")
                     keep = keep / profile.name
-                jobs.append(_prepare(profile, config, Path(temp) / str(index), keep))
+                jobs.append(_prepare(profile, config, Path(temp) / str(index), keep,
+                                     strict=strict, verify=verify, anonymous=anonymous))
             check_destinations(_protected(jobs), targets)
             failed = True
             try:
@@ -367,7 +440,8 @@ def build_profiles(
                         raise BuildError(f"{len(job.warnings)} warning(s) with --strict\n{details}")
                     target = manifest_path(profile)
                     manifest = job.work / "manifest.json"
-                    write_manifest(manifest, profile, git, job.inputs, staged, job.warnings)
+                    verification = verify_outputs(staged, anonymous) if verify else None
+                    write_manifest(manifest, profile, git, job.inputs, staged, job.warnings, verification)
                     outputs.update(staged)
                     manifests[target] = manifest
                     results.append(BuildResult(profile, list(staged), target, job.warnings))
@@ -381,7 +455,10 @@ def build_profiles(
                     for item in job.inputs:
                         item.verify()
 
-            publish({**outputs, **manifests}, check_inputs)
+            def check_outputs() -> None:
+                verify_installed(manifests, outputs)
+
+            publish({**outputs, **manifests}, check_inputs, check_outputs if verify else None)
         except (ValueError, OSError, BuildError) as exc:
             raise BuildError(f"[{profile.name}] {exc}") from exc
     return results

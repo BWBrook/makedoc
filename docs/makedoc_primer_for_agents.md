@@ -16,6 +16,8 @@ uvx --from git+https://github.com/BWBrook/makedoc@v2.0.1 makedoc <command>
 
 The rest of this primer writes `makedoc` for that. Put the prefix in one place, such as a `MAKEDOC` variable in the repository's Makefile, so the pin is changed in one line.
 
+The development checkout adds `verify`, `--anonymous` and explicit CSL selection. To test them before a release, substitute a tested commit hash for `v2.0.1`. Leave existing manuscript pins alone until the new outputs have been reviewed.
+
 ## 2. Starting a new manuscript
 
 ```bash
@@ -84,7 +86,7 @@ A figure is a paragraph that holds only an image. Write one per line, with an at
 ```
 
 - The image path is relative to the Markdown file it is written in.
-- `#fig-...` is the link target. Refer to the figure as `Fig. [1](#fig-main-1)`. You write the number; makedoc numbers figures in the order they appear in the sources, so keep the two in step.
+- `#fig-...` is the link target. Refer to the figure as `Fig. [1](#fig-main-1)` or `[Figure 1](#fig-main-1)`. The build checks numeric links against the assigned numbers, including `S1`, and warns about missing or repeated figure targets. After moving figures, correct the links in the Markdown. Check panel references and descriptive links yourself.
 - An id ending in `-s<number>` makes the figure supplementary: `Fig. S1`, placed after the main figures.
 - The text in `![...]` is the caption.
 
@@ -138,7 +140,7 @@ makedoc csl search "Ecology Letters"
 makedoc csl fetch "Ecology Letters" --dest csl
 ```
 
-Point the profile's `csl` at the file. With no `csl`, Pandoc's default author–date style is used.
+Point `csl` at the selected file. With no `csl`, Pandoc uses its default author–date style. Fetch prefers exact IDs, then exact titles, with local files winning ties. For an ambiguous or partial match, pass the bracketed ID from search, for example `makedoc csl fetch "Ecology" --style-id ecology-letters`. Use `--force` for a remote refresh. If the style names an `independent-parent`, store that file in the repository and point its `href` to a local path relative to the directory where you run makedoc. Remote parents fail strict builds.
 
 ## 4. Build profiles
 
@@ -177,6 +179,8 @@ profiles:
 
 Select profiles with `-p NAME` (repeatable) or `--all`. With neither, `default_profile` is used.
 
+`line_numbering: section` restarts at level-one headings in both formats. The historical spacing presets `single`, `1.1`, `1.25`, `1.5` and `2` request PDF spreads of 1, 1.05, 1.125, 1.25 and 2 respectively. Word uses the literal multipliers. Confirm the journal's requirement before selecting a preset.
+
 ### Figure placement
 
 | `figures.placement` | Result |
@@ -213,7 +217,9 @@ A raw block (```` ```{=latex} ````) in the body is passed to LaTeX and ignored b
 
 Use `--strict` to reject warnings. The build stages all selected profiles. A render failure, strict warning or mid-build input edit leaves the last successful outputs untouched. Check status before using any file. With `--workdir DIR`, inspect rejected drafts in the work directory. A single-format build leaves the other format alone.
 
-A passing build means the pipeline ran. It does not mean the document is right. Open the PDF and the DOCX: look at tables that might overflow the page, figure sizes, the reference list, and the title page.
+For submission, use `makedoc verify -p NAME`. It lints the sources, checks the citation keys Pandoc actually parsed, strictly builds both files, checks PDF destinations and DOCX bookmarks, embedded media and drawing dimensions, and checks the final hashes against the manifest. External links are outside this check. For blind review, omit `author_metadata` and add `--anonymous` to reject identifying fields in the sources and in PDF information, XMP and DOCX properties. Remove the reported values at source. This command performs no redaction.
+
+Inspect both files, including figures, acknowledgements and self-identifying text. DOCX fitting reserves estimated space above or below each drawing for its caption. Long captions can still split. In the PDF, horizontal or vertical overflow greater than 1 pt triggers a warning. Use `--workdir DIR` to inspect the affected passage in `DIR/latex/input.log`. The line numbers there refer to generated TeX.
 
 ## 6. Reproducibility
 

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .markdown_scan import QUOTE_RE, MarkdownLine, scan_markdown_lines
+from .profile import Profile
+from .refs import audit_references
 
 
 PLACEHOLDER_RE = re.compile(r"\[REF\]")
@@ -129,3 +131,27 @@ def lint_sources(sources: list[Path]) -> list[LintError]:
     for source in sources:
         errors.extend(lint_source(source))
     return errors
+
+
+def check_sources(profile: Profile, parsed_keys: set[str] | None = None) -> tuple[list[str], str]:
+    """Use Pandoc's actual citations when available and the scanner for source locations."""
+    sources = [Path(item) for item in profile.manuscript_sources]
+    linted = [Path(item) for item in profile.lint_sources]
+    errors = lint_sources(linted)
+    errors.extend(lint_tables([item for item in sources if item not in linted]))
+    messages = [f"{e.source}:{e.line}: {e.message}" for e in errors]
+    audit = audit_references(Path(profile.bibliography), sources)
+    cited = parsed_keys if parsed_keys is not None else audit.cited
+    unknown = cited - audit.bibliography_keys
+    located = set()
+    for hit in audit.unknown:
+        if hit.key in unknown:
+            messages.append(f"{hit.source}:{hit.line}: citation key '{hit.key}' is not in the bibliography")
+            located.add(hit.key)
+    for key in sorted(unknown - located):
+        messages.append(f"Pandoc citation key '{key}' is not in the bibliography")
+    summary = (
+        f"[{profile.name}] {len(errors)} lint error(s); {len(cited)} keys cited, "
+        f"{len(unknown)} unknown, {len(audit.bibliography_keys - cited)} unused in bibliography"
+    )
+    return messages, summary

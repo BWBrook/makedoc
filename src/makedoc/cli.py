@@ -14,11 +14,10 @@ import yaml
 
 from . import __version__, csl
 from .build import FORMATS, PDF_ENGINE, BuildError, build_profiles
-from .lint import lint_sources
+from .lint import check_sources
 from .manifest import InputFile, profile_inputs
 from .outputs import check_destinations, destinations
 from .profile import Profile, load_config, load_profile, profile_names
-from .refs import audit_references
 from .validate import validate_config
 
 DEFAULT_CONFIG = "settings/build.yaml"
@@ -54,14 +53,22 @@ def parser() -> argparse.ArgumentParser:
     sub = top.add_subparsers(dest="command", required=True, metavar="command")
 
     build = sub.add_parser("build", help="build PDF and DOCX for the selected profiles")
-    _add_selection(build)
+    verify = sub.add_parser("verify", help="check sources, build strictly and verify both submission files")
+    for action in (build, verify):
+        _add_selection(action)
+        action.add_argument(
+            "--workdir", help="keep intermediate files (prepared.md, layout.tex, LaTeX logs) here"
+        )
+        action.set_defaults(func=cmd_build)
     build.add_argument("--pdf", action="store_true", help="build only the PDF")
     build.add_argument("--docx", action="store_true", help="build only the DOCX")
     build.add_argument("--strict", action="store_true", help="treat warnings as errors")
-    build.add_argument(
-        "--workdir", help="keep intermediate files (prepared.md, layout.tex, LaTeX logs) here"
+    build.set_defaults(anonymous=False)
+    verify.set_defaults(pdf=True, docx=True, strict=True)
+    verify.add_argument(
+        "--anonymous", action="store_true",
+        help="reject author details in the profile, source metadata and PDF/DOCX properties",
     )
-    build.set_defaults(func=cmd_build)
 
     check = sub.add_parser(
         "check", help="validate the config, lint the sources and audit citations (no build)"
@@ -88,7 +95,7 @@ def parser() -> argparse.ArgumentParser:
     csl_sub = csl_parser.add_subparsers(dest="csl_command", required=True, metavar="action")
     for name, func, text in (
         ("search", cmd_csl_search, "list matching styles, local and from the Zotero repository"),
-        ("fetch", cmd_csl_fetch, "download the best match unless a local one exists"),
+        ("fetch", cmd_csl_fetch, "resolve an exact journal match or a chosen style ID"),
     ):
         action = csl_sub.add_parser(name, help=text)
         action.add_argument("journal", help="journal name, for example 'Ecology Letters'")
@@ -101,8 +108,12 @@ def parser() -> argparse.ArgumentParser:
             help="directory to search for local *.csl files; repeatable (default: ./csl)",
         )
         if name == "fetch":
+            action.add_argument("--style-id", help="choose an exact style ID from csl search")
             action.add_argument("--dest", default="csl", help="download directory (default: ./csl)")
-            action.add_argument("--force", action="store_true", help="overwrite an existing file")
+            action.add_argument(
+                "--force", action="store_true",
+                help="download from the repository even if a local copy exists, replacing the destination",
+            )
         action.set_defaults(func=func)
     return top
 
@@ -135,12 +146,17 @@ def cmd_build(args: argparse.Namespace) -> int:
     _, profiles = _selected_profiles(args)
     formats = tuple(fmt for fmt in FORMATS if getattr(args, fmt)) or FORMATS
     workdir = Path(args.workdir) if args.workdir else None
-    for result in build_profiles(profiles, config, formats, workdir, strict=args.strict):
+    verifying = args.command == "verify"
+    for result in build_profiles(profiles, config, formats, workdir, strict=args.strict,
+                                 verify=verifying, anonymous=args.anonymous):
         profile = result.profile
         for warning in result.warnings:
             print(f"warning [{profile.name}]: {warning}", file=sys.stderr)
         for output in result.outputs:
             print(f"[{profile.name}] wrote {output}")
+        if verifying:
+            extra = " and anonymous metadata" if args.anonymous else ""
+            print(f"[{profile.name}] verified sources, PDF, DOCX, links, SHA-256{extra}")
     return 0
 
 
@@ -152,23 +168,16 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 1
 
     path, profiles = _selected_profiles(args)
-    check_destinations([path, *(p for profile in profiles for p in profile_inputs(profile))],
+    check_destinations([path, *(p for profile in profiles for p in profile_inputs(profile)),
+                        *(Path(p) for profile in profiles for p in profile.lint_sources)],
                        destinations(profiles, FORMATS))
     failed = False
     for profile in profiles:
-        errors = lint_sources([Path(item) for item in profile.lint_sources])
-        for err in errors:
-            print(f"{err.source}:{err.line}: {err.message}", file=sys.stderr)
-        audit = audit_references(
-            Path(profile.bibliography), [Path(item) for item in profile.manuscript_sources]
-        )
-        for hit in audit.unknown:
-            print(f"{hit.source}:{hit.line}: citation key '{hit.key}' is not in the bibliography", file=sys.stderr)
-        failed = failed or bool(errors or audit.unknown)
-        print(
-            f"[{profile.name}] {len(errors)} lint error(s); {len(audit.cited)} keys cited, "
-            f"{len({hit.key for hit in audit.unknown})} unknown, {len(audit.unused)} unused in bibliography"
-        )
+        messages, summary = check_sources(profile)
+        for message in messages:
+            print(message, file=sys.stderr)
+        failed = failed or bool(messages)
+        print(summary)
     return 1 if failed else 0
 
 
@@ -268,7 +277,7 @@ def cmd_csl_search(args: argparse.Namespace) -> int:
 
 def cmd_csl_fetch(args: argparse.Namespace) -> int:
     return csl.cmd_source(
-        _csl_args(args, dest_dir=args.dest, filename=None, local_only=False, force=args.force, path_only=False)
+        _csl_args(args, dest_dir=args.dest, style_id=args.style_id, force=args.force)
     )
 
 

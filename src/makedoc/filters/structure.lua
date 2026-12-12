@@ -310,9 +310,11 @@ end
 -- are handed to \makedocfigure... (layout.py), which keeps them together, centres the
 -- image and limits its height to what the caption leaves of the page. The id sits on the
 -- label because LaTeX output drops the id of an inline image.
-local function caption_para(figure, with_text)
+local function caption_para(figure, with_text, position)
   local label = pandoc.Strong(words(figure.label))
-  local line = pandoc.List({ figure.id ~= "" and pandoc.Span({ label }, pandoc.Attr(figure.id)) or label })
+  local style = position == "bottom" and "MakedocCaptionBottom" or "MakedocCaptionTop"
+  local attr = pandoc.Attr(figure.id, {}, { ["custom-style"] = style })
+  local line = pandoc.List({ pandoc.Span({ label }, attr) })
   if with_text and #figure.caption > 0 then
     line:insert(pandoc.Space())
     line:extend(figure.caption)
@@ -328,7 +330,8 @@ local function image_para(figure)
 end
 
 local function rendered(figure, caption_position, with_text)
-  local first, second, command = caption_para(figure, with_text), image_para(figure), "\\makedocfiguretop"
+  local first = caption_para(figure, with_text, caption_position)
+  local second, command = image_para(figure), "\\makedocfiguretop"
   if caption_position == "bottom" then
     first, second, command = second, first, "\\makedocfigurebottom"
   end
@@ -449,6 +452,53 @@ local function place_figures(blocks, figures, config)
   return blocks
 end
 
+-- Authors may link just the number or the full label. Descriptive links and panel
+-- references are free text, so leave those alone.
+local function check_figure_links(doc, figures)
+  local labels, numbers, ids, seen = {}, {}, {}, {}
+  local function report(message)
+    if not seen[message] then
+      warn(message)
+      seen[message] = true
+    end
+  end
+  for _, figure in ipairs(figures) do
+    local id, label = figure.id, figure.label
+    if id ~= "" then
+      if labels[id] then report("multiple figures have the same target #" .. id) end
+      labels[id] = label
+    end
+    if label ~= "" then
+      if numbers[label] then report("multiple figures are labelled " .. label) end
+      numbers[label] = true
+    end
+  end
+  local function target(element)
+    if element.identifier then ids[element.identifier] = true end
+  end
+  local links = {}
+  doc:walk({ Block = target, Inline = function(element)
+    target(element)
+    if element.t == "Link" and element.target:sub(1, 1) == "#" then
+      table.insert(links, element)
+    end
+  end })
+  for _, link in ipairs(links) do
+    local id = percent_decode(link.target:sub(2))
+    local label = labels[id]
+    local text = stringify(link.content):gsub("\u{a0}", " "):gsub("%s+", " ")
+    local value = text:lower():match("^%s*(.-)%s*$")
+    local full = value:match("^fig%.?%s*(s?%d+)%.?$") or value:match("^figure%.?%s*(s?%d+)%.?$")
+    local number = full or value:match("^(s?%d+)%.?$")
+    if label and number and label ~= "Fig. " .. number:upper() .. "." then
+      local expected = label == "" and "an unnumbered figure" or label
+      report('figure link #' .. id .. ' reads "' .. text .. '", expected ' .. expected)
+    elseif not ids[id] and (full or id:lower():match("^fig[%-%._:]") or (number and not id:match("^ref%-"))) then
+      report('missing figure target #' .. id .. ' for link "' .. text .. '"')
+    end
+  end
+end
+
 -- Sections ----------------------------------------------------------------------------
 
 local function heading_starts_with(block, word)
@@ -545,5 +595,7 @@ function Pandoc(doc)
   blocks, figures = extract_figures(blocks)
   blocks = arrange_sections(blocks, config.references_new_page)
   blocks = place_figures(blocks, figures, config)
-  return pandoc.Pandoc(blocks, metadata.meta)
+  local result = pandoc.Pandoc(blocks, metadata.meta)
+  check_figure_links(result, figures)
+  return result
 end

@@ -127,6 +127,7 @@ def write_manifest(
     inputs: list[InputFile],
     outputs: dict[Path, Path],
     warnings: list[str],
+    verification: dict | None = None,
 ) -> None:
     manifest = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -143,4 +144,6 @@ def write_manifest(
         "outputs": [file_record(staged, destination=dest) for dest, staged in outputs.items()],
         "warnings": warnings,
     }
+    if verification is not None:
+        manifest["verification"] = verification
     target.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

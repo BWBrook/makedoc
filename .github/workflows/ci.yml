@@ -38,8 +38,8 @@ jobs:
       - name: Tests
         run: uv run pytest -q
 
-      - name: Build the fixture
-        run: uv run makedoc build -c testbed/settings/build.yaml --all --strict
+      - name: Verify the fixture
+        run: uv run makedoc verify -c testbed/settings/build.yaml --all
 
       - name: Upload fixture outputs
         if: always()

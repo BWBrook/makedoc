@@ -7,6 +7,8 @@ import re
 import shutil
 import tempfile
 import zipfile
+from copy import deepcopy
+from math import ceil
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -46,6 +48,7 @@ INTERNAL_CUSTOM_PROPERTIES = {
     "include-after-body", "css",
 }
 HEADING_STYLE_IDS = {f"Heading{index}" for index in range(1, 10)}
+CAPTION_OFFSETS = {"MakedocCaptionTop": 1, "MakedocCaptionBottom": -1}
 COLOR_TAG = f"{{{W_NS}}}color"
 RPR_TAG = f"{{{W_NS}}}rPr"
 STYLE_ID_ATTR = f"{{{W_NS}}}styleId"
@@ -141,7 +144,7 @@ def normalize_line_spacing(styles_xml: bytes, line_spacing_mode: str) -> bytes:
 
 def normalize_line_numbering(document_xml: bytes, line_numbering_mode: str) -> bytes:
     root = ET.fromstring(document_xml)
-    changed = False
+    changed = line_numbering_mode == "section" and _split_heading_sections(root)
 
     for sect_pr in root.findall(f".//{SECTPR_TAG}"):
         line_numbering = sect_pr.find(LNNUMTYPE_TAG)
@@ -155,12 +158,14 @@ def normalize_line_numbering(document_xml: bytes, line_numbering_mode: str) -> b
             line_numbering = _set_child(sect_pr, "lnNumType")
             changed = True
 
+        # Word counts w:start as lines to skip (MS-OI29500 §2.1.215). The default starts at 1.
+        if line_numbering.attrib.pop(LINE_NUMBERING_START_ATTR, None) is not None:
+            changed = True
         restart_value = LINE_NUMBERING_RESTART_VALUES[line_numbering_mode]
         expected_attrs = {
             LINE_NUMBERING_RESTART_ATTR: restart_value,
             LINE_NUMBERING_COUNTBY_ATTR: "1",
             LINE_NUMBERING_DISTANCE_ATTR: "360",
-            LINE_NUMBERING_START_ATTR: "1",
         }
         for key, value in expected_attrs.items():
             if line_numbering.attrib.get(key) != value:
@@ -219,6 +224,53 @@ def _set_child(parent: ET.Element, local_name: str, **attrs: str) -> ET.Element:
     return child
 
 
+def _paragraph_properties(paragraph: ET.Element) -> ET.Element:
+    props = paragraph.find(PPR_TAG)
+    if props is None:
+        props = ET.Element(PPR_TAG)
+        paragraph.insert(0, props)
+    return props
+
+
+def _split_heading_sections(root: ET.Element) -> bool:
+    """Word stores each section's properties at its end, but its type controls its start."""
+    body = root.find("w:body", NS)
+    if body is None:
+        return False
+    section = body.find(SECTPR_TAG)
+    heading_follows = changed = False
+    for index, block in reversed(list(enumerate(body))):
+        if block.tag not in (f"{{{W_NS}}}p", f"{{{W_NS}}}tbl"):
+            continue
+        existing = block.find("w:pPr/w:sectPr", NS)
+        if existing is not None:
+            section = existing
+        elif heading_follows and section is not None:
+            paragraph = block
+            if block.tag == f"{{{W_NS}}}tbl":
+                # A table cannot carry the section boundary on its last cell.
+                paragraph = ET.Element(f"{{{W_NS}}}p")
+                body.insert(index + 1, paragraph)
+                props = _paragraph_properties(paragraph)
+                _set_child(props, "suppressLineNumbers")
+                _set_child(props, "spacing", before="0", after="0", line="1", lineRule="exact")
+            previous = _set_child(_paragraph_properties(paragraph), "sectPr")
+            previous.attrib.update(section.attrib)
+            previous.extend(deepcopy(list(section)))
+            _set_child(section, "type", val="continuous")
+            page_numbers = section.find("w:pgNumType", NS)
+            if page_numbers is not None:
+                page_numbers.attrib.pop(f"{{{W_NS}}}start", None)
+            for kind in ("footnotePr", "endnotePr"):
+                restart = section.find(f"w:{kind}/w:numRestart", NS)
+                if restart is not None and restart.get(f"{{{W_NS}}}val") == "eachSect":
+                    restart.set(f"{{{W_NS}}}val", "continuous")
+            section = previous
+            changed = True
+        heading_follows = block.find("w:pPr/w:pStyle[@w:val='Heading1']", NS) is not None
+    return changed
+
+
 def _is_list_paragraph(paragraph: ET.Element) -> bool:
     numbering = paragraph.find("w:pPr/w:numPr", NS)
     if numbering is None:
@@ -238,6 +290,11 @@ def _is_standalone_bold(paragraph: ET.Element) -> bool:
     )
 
 
+def _caption_offset(paragraph: ET.Element) -> int | None:
+    style = paragraph.find("w:r/w:rPr/w:rStyle", NS)
+    return CAPTION_OFFSETS.get(style.get(f"{{{W_NS}}}val", "")) if style is not None else None
+
+
 def _keep_body_lead_ins(root: ET.Element) -> None:
     """Attach headings and lead-ins without chaining list items or table cells."""
     body = root.find("w:body", NS)
@@ -245,7 +302,7 @@ def _keep_body_lead_ins(root: ET.Element) -> None:
         return
     children = list(body)
     for index, paragraph in enumerate(children):
-        if paragraph.tag != f"{{{W_NS}}}p":
+        if paragraph.tag != f"{{{W_NS}}}p" or _caption_offset(paragraph) is not None:
             continue
         has_text = any((node.text or "").strip() for node in paragraph.findall(".//w:t", NS))
         has_math = any(node.tag.endswith("}oMath") for node in paragraph.iter())
@@ -261,11 +318,7 @@ def _keep_body_lead_ins(root: ET.Element) -> None:
         before_list = (following is not None and following.tag == f"{{{W_NS}}}p"
                        and not is_list and _is_list_paragraph(following))
         if is_heading or before_table or before_list or (not is_list and _is_standalone_bold(paragraph)):
-            props = paragraph.find("w:pPr", NS)
-            if props is None:
-                props = ET.Element(PPR_TAG)
-                paragraph.insert(0, props)
-            _set_child(props, "keepNext", val="1")
+            _set_child(_paragraph_properties(paragraph), "keepNext", val="1")
 
 
 def _is_page_break_only(paragraph: ET.Element) -> bool:
@@ -296,42 +349,52 @@ def _breaks_before_paragraphs(root: ET.Element) -> None:
         following = next((node for node in children[index + 1:] if node.tag not in bookmarks), None)
         if following is None or following.tag != f"{{{W_NS}}}p" or _is_page_break_only(following):
             continue
-        props = following.find("w:pPr", NS)
-        if props is None:
-            props = ET.Element(PPR_TAG)
-            following.insert(0, props)
-        _set_child(props, "pageBreakBefore")
+        _set_child(_paragraph_properties(following), "pageBreakBefore")
         body.remove(paragraph)
 
 
-def _keep_captions_with_images(root: ET.Element) -> None:
-    """Keep a text paragraph on the same page as an image-only paragraph that follows it."""
+def _pair_figures(root: ET.Element, width: int, height: int, line_spacing: str) -> dict[ET.Element, int]:
+    """Keep each marked pair together and estimate the height left for its image in twips."""
     body = root.find("w:body", NS)
     if body is None:
-        return
+        return {}
+    limits = {}
     children = list(body)
-    for paragraph, following in zip(children, children[1:]):
-        if paragraph.tag != f"{{{W_NS}}}p" or following.tag != f"{{{W_NS}}}p":
+    for index, caption in enumerate(children):
+        offset = _caption_offset(caption)
+        if offset is None:
             continue
-        image_only = (following.find(".//w:drawing", NS) is not None
-                      and not "".join(node.text or "" for node in following.findall(".//w:t", NS)).strip())
-        has_text = bool("".join(node.text or "" for node in paragraph.findall(".//w:t", NS)).strip())
-        if image_only and has_text:
-            props = paragraph.find("w:pPr", NS)
-            if props is None:
-                props = ET.Element(PPR_TAG)
-                paragraph.insert(0, props)
-            _set_child(props, "keepNext", val="1")
+        text = "".join(node.text or "" for node in caption.findall(".//w:t", NS))
+        image = children[index + offset] if 0 <= index + offset < len(children) else None
+        if image is None or image.tag != f"{{{W_NS}}}p" or (drawing := image.find(".//w:drawing", NS)) is None:
+            raise ValueError(f"No DOCX image next to its figure label: {text[:80]}")
+        image_props = _paragraph_properties(image)
+        caption_props = _paragraph_properties(caption)
+        _set_child(caption_props if offset == 1 else image_props, "keepNext", val="1")
+        _set_child(caption_props, "keepLines", val="1")
+        _set_child(image_props, "jc", val="center")
+        _set_child(image_props, "spacing", line="240", lineRule="auto", before="0", after="0")
+        # Allow 6 pt per character, at least three 15 pt lines, and 24 pt for paragraph gaps.
+        lines = max(3, ceil(len(text) * 120 / width) + len(caption.findall(".//w:br", NS)))
+        reserve = 480 + round(lines * 300 * int(LINE_SPACING_VALUES[line_spacing]) / 240)
+        limits[drawing] = max(1, height // 4, height - reserve)
+        if reserve + limits[drawing] > height:
+            warn(f"Figure and long caption may not fit on one DOCX page: {text[:80]}")
+    return limits
 
 
-def _fit_drawings(root: ET.Element, max_width: int) -> None:
-    # Pandoc sizes images for its default page. Shrink any that the profile's margins
-    # leave too wide, keeping the aspect ratio.
+def _fit_drawings(root: ET.Element, width: int, height: int, line_spacing: str) -> None:
+    limits = _pair_figures(root, width, height, line_spacing)
     for drawing in root.iter(f"{{{W_NS}}}drawing"):
         extent = next(drawing.iter(f"{{{WP_NS}}}extent"), None)
-        if extent is None or int(extent.get("cx", "0")) <= max_width:
+        if extent is None:
             continue
-        scale = max_width / int(extent.get("cx"))
+        cx, cy = int(extent.get("cx", "0")), int(extent.get("cy", "0"))
+        if cx <= 0 or cy <= 0:
+            continue
+        scale = min(width * EMU_PER_TWIP / cx, limits.get(drawing, height) * EMU_PER_TWIP / cy)
+        if scale >= 1:
+            continue
         for node in [extent, *drawing.iter(f"{{{A_NS}}}ext")]:
             if node.get("cx") and node.get("cy"):
                 node.set("cx", str(round(int(node.get("cx")) * scale)))
@@ -339,7 +402,7 @@ def _fit_drawings(root: ET.Element, max_width: int) -> None:
 
 
 def normalize_document_layout(document_xml: bytes, *, paper_size: str,
-                              margins: dict[str, float], margin_unit: str) -> bytes:
+                              margins: dict[str, float], margin_unit: str, line_spacing: str = "single") -> bytes:
     root = ET.fromstring(document_xml)
     width, height = PAPER_TWIPS[paper_size]
     factor = 1440 / 2.54 if margin_unit == "cm" else 1440
@@ -352,21 +415,17 @@ def normalize_document_layout(document_xml: bytes, *, paper_size: str,
         for name, value in (("header", "720"), ("footer", "720"), ("gutter", "0")):
             page_margins.attrib.setdefault(f"{{{W_NS}}}{name}", value)
     text_width_twips = width - round(margins["left"] * factor) - round(margins["right"] * factor)
-    _fit_drawings(root, text_width_twips * EMU_PER_TWIP)
+    text_height_twips = height - round(margins["top"] * factor) - round(margins["bottom"] * factor)
     for paragraph in root.findall(".//w:p", NS):
         # Empty source/page-break paragraphs and image-only paragraphs are
         # layout, not prose. Keep their lines out of manuscript line numbering.
         has_text = bool("".join(node.text or "" for node in paragraph.findall(".//w:t", NS)).strip())
         has_math = any(node.tag.endswith("}oMath") for node in paragraph.iter())
         if not has_text and not has_math:
-            ppr = paragraph.find("w:pPr", NS)
-            if ppr is None:
-                ppr = ET.Element(PPR_TAG)
-                paragraph.insert(0, ppr)
-            _set_child(ppr, "suppressLineNumbers")
-    _keep_body_lead_ins(root)
+            _set_child(_paragraph_properties(paragraph), "suppressLineNumbers")
     _breaks_before_paragraphs(root)
-    _keep_captions_with_images(root)
+    _keep_body_lead_ins(root)
+    _fit_drawings(root, text_width_twips, text_height_twips, line_spacing)
     for row in root.findall(".//w:tr", NS):
         props = row.find("w:trPr", NS)
         if props is None:
@@ -559,9 +618,9 @@ def rewrite_docx(
         payloads[styles_key] = normalize_line_spacing(payloads[styles_key], line_spacing_mode)
     document_key = "word/document.xml"
     if document_key in payloads:
-        payloads[document_key] = normalize_line_numbering(payloads[document_key], line_numbering_mode)
         payloads[document_key] = normalize_document_layout(payloads[document_key],
-            paper_size=paper_size, margins=margins, margin_unit=margin_unit)
+            paper_size=paper_size, margins=margins, margin_unit=margin_unit, line_spacing=line_spacing_mode)
+        payloads[document_key] = normalize_line_numbering(payloads[document_key], line_numbering_mode)
         normalize_page_numbers(payloads, page_numbers)
     strip_build_custom_properties(payloads)
     normalize_core_properties(payloads, author_names)
