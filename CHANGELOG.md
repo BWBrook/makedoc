@@ -53,6 +53,7 @@ See [MIGRATING.md](MIGRATING.md) before moving an existing pin. [The quick start
 
 ### Tests and documentation
 
+- Test the built wheel from a fresh directory on Python 3.10 in CI, including a blind proof and byte-for-byte export.
 - Update installation, upgrade and handover instructions for the v3 command.
 - Add a separate four-profile synthetic study to exercise a shared article, blind copy, supplement and two-page brief.
 - Download the CI Pandoc installer into the runner's temporary directory so a clean checkout reports clean manuscript provenance.

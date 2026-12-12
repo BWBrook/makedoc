@@ -41,6 +41,23 @@ jobs:
       - name: Verify the fixture
         run: uv run makedoc verify -c testbed/settings/build.yaml --all
 
+      - name: Verify the installed wheel on the oldest supported Python
+        run: |
+          package=$(mktemp -d "$RUNNER_TEMP/makedoc.XXXXXXXX")
+          uv build --wheel --out-dir "$package"
+          cd "$package"
+          uv venv --python 3.10 .venv
+          uv pip install --python .venv/bin/python ./*.whl
+          export PATH="$PWD/.venv/bin:$PATH"
+          makedoc init paper
+          cd paper
+          makedoc check --all --resolved
+          makedoc verify --packet review --proof proofs/r1
+          test -s proofs/r1/index.html
+          makedoc pack review --from proofs/r1 --out handoff/r1
+          test "$(ls -A handoff/r1)" = manuscript.docx
+          cmp proofs/r1/files/*.docx handoff/r1/manuscript.docx
+
       - name: Upload fixture outputs
         if: always()
         uses: actions/upload-artifact@v4
