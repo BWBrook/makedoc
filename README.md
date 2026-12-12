@@ -265,6 +265,10 @@ The comparison uses stable object IDs, paragraph fingerprints, selected CSL reco
 
 Add `--thumbnails` for clickable PDF pages, `--render-docx` for a local LibreOffice reading copy of each DOCX, or both for both sets of pages. These flags require `--proof`. Install Poppler for thumbnails and put LibreOffice’s `soffice` on PATH for DOCX previews. A requested conversion that fails stops publication. Original Word files stay unchanged. Check page breaks in the target word processor.
 
+Blind checks include declared imports, email addresses, ORCID patterns, local paths, image descriptions, PDF annotations, Word headers, footers, unused XML, relationships and common embedded image metadata. They reject visible review edits, attachments and unexpected header or footer text. Only ordinary web hyperlinks are supported in a blind copy. The checker never follows them. Use `check --resolved` privately to investigate a suppressed source error.
+
+These checks cannot recognise faces, initials in an image, identifying prose, self-citations or the owners of a public link. Read all copies yourself. No automatic redaction or certification is performed.
+
 ## Development
 
 ```bash

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Extend `verify --anonymous` to imports, contact clues, links, embedded media metadata, package parts, review traces and header or footer text. Withhold private values from failure reports.
+
 - Add optional page thumbnails and private LibreOffice previews of DOCX files. Report renderer identity and preview pagination separately.
 
 - Compare an intact previous proof with `verify --proof DIR --against PREVIOUS`. Show changed values, artwork, labels, cited works, text, membership and layout separately.

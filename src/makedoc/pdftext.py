@@ -187,7 +187,7 @@ def _table(checks: Evidence, item: dict, pages: list[Page], positioned: bool) ->
                    kind="table_break", page=min(matched))
 
 
-def pdf_content(checks: Evidence, path: Path, pdf, profile: Profile | None) -> None:
+def pdf_content(checks: Evidence, path: Path, pdf, profile: Profile | None) -> list[Page]:
     title = checks.inventory.title
     if title:
         same = normal(str((pdf.metadata or {}).get("/Title", ""))) == normal(title)
@@ -202,3 +202,4 @@ def pdf_content(checks: Evidence, path: Path, pdf, profile: Profile | None) -> N
             checks.add("pdf", item, "needs_inspection", "Compare the rendered expression with the source maths.")
         elif item["kind"] == "table":
             _table(checks, item, pages, positioned)
+    return pages

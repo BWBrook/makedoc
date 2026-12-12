@@ -6,6 +6,7 @@ different threads do not see each other's.
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -68,7 +69,7 @@ def diagnostic(message: str, phase: str, profile: str | None, severity: str = "e
     """Translate legacy tool diagnostics at the adapter boundary."""
     fmt = next((f for f in ("pdf", "docx") if message.startswith(f + ": ")), None)
     for pattern, code in (
-        ("Anonymous submission", "ANONYMOUS_METADATA"), ("Path collision", "PATH_COLLISION"),
+        ("Path collision", "PATH_COLLISION"),
         ("Input changed", "INPUT_CHANGED"), ("Image file not found", "IMAGE_MISSING"),
         ("PNG", "IMAGE_PNG"), ("PDF image", "IMAGE_PDF"), ("figure target", "FIGURE_TARGET"),
         ("link target", "LINK_TARGET"),
@@ -124,21 +125,38 @@ class Report:
             self.add(diagnostic(str(exc), self.phase, self.profile))
 
     def payload(self, status: int) -> dict:
+        def name(value: str | None) -> str | None:
+            if not self.anonymous or value is None:
+                return value
+            from .anonymity import sensitive
+            if re.fullmatch(r"[\w.-]+", value) and not sensitive(value):
+                return value
+            return f"profile-{self.profiles.index(value) + 1}" if value in self.profiles else "imported profile"
+
         findings = []
         for item in sorted(self.findings, key=lambda f: (f.profile or "", f.source or "", f.line or 0, f.code)):
             record = asdict(item)
             if self.anonymous:
-                record["source"] = Path(item.source).name if item.source else None
-                if item.code not in ("PDF_PAGE_LIMIT", "ANONYMOUS_METADATA", "ANONYMOUS_CONTENT"):
+                record["source"] = None
+                record["profile"] = name(item.profile)
+                if item.code not in ("PDF_PAGE_LIMIT", "ANONYMOUS_METADATA", "ANONYMOUS_CONTENT",
+                                     "REVIEW_VISIBLE", "PREVIEW_TOOL"):
                     record["message"] = "Check the indicated item in the private build."
+                    record["remedy"] = ""
             findings.append(record)
         proof = dict(self.proof) if self.proof and not status else None
         if proof and self.anonymous:
-            proof["path"] = Path(proof["path"]).name
+            proof.pop("path", None)
+        measurements = self.measurements
+        if self.anonymous:
+            measurements = {name(p): {k: v for k, v in record.items()
+                                       if k in ("coverage", "pdf_pages", "abstract_words")}
+                            for p, record in measurements.items()}
         return {
             "schema": 1, "operation": self.operation, "status": "failed" if status else "ok",
             **({"proof": proof} if proof else {}),
-            "profiles": self.profiles, "results": self.results, "findings": findings,
-            "measurements": self.measurements, "not_run": self.not_run,
+            "profiles": [name(p) for p in self.profiles],
+            "results": {name(p): v for p, v in self.results.items()}, "findings": findings,
+            "measurements": measurements, "not_run": self.not_run,
             "installed": [Path(p).name for p in self.installed] if self.anonymous else self.installed,
         }

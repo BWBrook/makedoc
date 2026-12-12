@@ -19,6 +19,7 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
+from .anonymity import check_source_content, check_source_metadata, check_text
 from .artwork import check_artwork
 from .budgets import section_checks
 from .csl import independent_parent
@@ -36,7 +37,7 @@ from .profile import Profile, load_config
 from .references import dependencies, expand, import_labels
 from .refs import citation_evidence, load_bibliography
 from .report import Finding, Problem, Report, collect_warnings, diagnostic, warn
-from .verify import check_source_metadata, verify_installed, verify_outputs
+from .verify import verify_installed, verify_outputs
 
 if TYPE_CHECKING:
     from .proof import Proof
@@ -411,7 +412,9 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
              formats: tuple[str, ...] = FORMATS) -> _Job:
     work.mkdir()
     if anonymous and profile.author_metadata:
-        raise BuildError("Anonymous submission: remove author_metadata from this profile.")
+        raise Problem("ANONYMOUS_METADATA", "Anonymous submission: remove author_metadata from this profile.")
+    if anonymous:
+        check_text("the profile and output names", profile.name, profile.output_stem)
     paths = profile_inputs(profile)
     if verify:
         paths.extend(Path(path) for path in profile.lint_sources)
@@ -437,6 +440,7 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
     if verify:
         if anonymous:
             check_source_metadata(document["meta"])
+            check_source_content(inventory)
         errors.extend(check_sources(profile, set(library), citations)[0])
         meta = document["meta"]
         nocite = document_resources(meta.get("nocite", {}), wildcard=True)[1]
@@ -447,7 +451,7 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
         for group in evidence["shared_dois"]:
             report.add(Finding("CITATION_SHARED_DOI", "Selected records share a DOI. Check " + ", ".join(group),
                                "resolve", profile.name, severity="inspection"))
-    for finding in source_differences(profile, inventory, formats):
+    for finding in source_differences(profile, inventory, formats, clean=anonymous):
         if strict:
             errors.append(finding)
         else:
@@ -675,7 +679,7 @@ def build_profiles(
                     keep = keep / profile.name
                 job = _prepare(profile, batch, Path(temp) / str(index), keep,
                                docx=selected and "docx" in formats, strict=strict, verify=verify,
-                               anonymous=anonymous and selected, report=report, formats=formats)
+                               anonymous=anonymous, report=report, formats=formats)
                 if not selected and strict and job.warnings:
                     raise BuildError("\n".join(job.warnings))
                 jobs.append(job)

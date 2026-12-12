@@ -76,7 +76,7 @@ def parser() -> argparse.ArgumentParser:
     verify.add_argument("--thumbnails", action="store_true", help="include page thumbnails in --proof")
     verify.add_argument(
         "--anonymous", action="store_true",
-        help="reject author details in the profile, source metadata and PDF/DOCX properties",
+        help="check profiles, sources, PDF and Word files for common identity clues",
     )
 
     check = sub.add_parser(
@@ -142,8 +142,10 @@ def _selected_profiles(args: argparse.Namespace, config_path: Path) -> tuple[dic
     profiles, problems = validate_profiles(config, config_path, names)
     for problem in problems:
         args.report.add(Finding("CONFIG_ERROR", problem, "config"))
-        if not getattr(args, "json", False):
+        if not getattr(args, "json", False) and not args.report.anonymous:
             print(f"config: {problem}", file=sys.stderr)
+    if problems and args.report.anonymous and not args.json:
+        print("config: Check profile settings and file paths privately with makedoc check.", file=sys.stderr)
     return config, [] if problems else profiles
 
 
@@ -174,10 +176,13 @@ def cmd_build(args: argparse.Namespace) -> int:
         for warning in result.warnings:
             print(f"warning [{profile.name}]: {warning}", file=sys.stderr)
         for output in result.outputs:
-            print(f"[{profile.name}] wrote {output}")
+            print(f"[{profile.name}] wrote {output.name if args.anonymous else output}")
         _print_budget(profile.name, result.measurements)
         for keys in result.measurements.get("citations", {}).get("shared_dois", []):
-            print(f"[{profile.name}] Check for a shared DOI in " + ", ".join(keys))
+            if args.anonymous:
+                print(f"[{profile.name}] Check for a shared DOI in the private bibliography.")
+            else:
+                print(f"[{profile.name}] Check for a shared DOI in " + ", ".join(keys))
         for review in result.measurements.get("table_reviews", []):
             print(f"[{profile.name}] {review}")
         if limit := profile.limits.max_pdf_pages:
@@ -188,7 +193,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             for fmt, counts in result.measurements["coverage"].items():
                 print(f"[{profile.name}] {fmt.upper()} observations  {counts['confirmed']} confirmed, "
                       f"{counts['needs_inspection']} to inspect, {counts['not_run']} not run")
-            extra = " and anonymous metadata" if args.anonymous else ""
+            extra = " and common identity clues" if args.anonymous else ""
             print(f"[{profile.name}] verified sources, PDF, DOCX, links, SHA-256{extra}")
     if proof and not args.json:
         print(f"Private proof  {proof.target / 'index.html'}")
@@ -422,7 +427,14 @@ def main(argv: list[str] | None = None) -> int:
     except (BuildError, OSError, ValueError, yaml.YAMLError) as exc:
         report.failure(exc)
         if not machine:
-            print(f"error: {exc}", file=sys.stderr)
+            if report.anonymous:
+                for item in report.payload(1)["findings"]:
+                    label = item["profile"] or item["phase"]
+                    line = f" line {item['line']}" if item["line"] else ""
+                    print(f"error [{label}{line}] {item['code']}: {item['message']} {item['remedy']}".strip(),
+                          file=sys.stderr)
+            else:
+                print(f"error: {exc}", file=sys.stderr)
         status = 1
     if machine:
         if args.command == "check":

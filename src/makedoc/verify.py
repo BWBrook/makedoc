@@ -5,77 +5,22 @@ from __future__ import annotations
 import json
 import math
 import posixpath
-import re
 from collections import Counter
 from pathlib import Path
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+from .anonymity import check_package, check_pdf_metadata, check_text
 from .content import word_content
 from .docx import EMU_PER_TWIP, R_NS, STANDARD_NAMESPACES as NS, W_NS
 from .evidence import Evidence
 from .links import pdf_links, word_links
 from .manifest import sha256_file
-from .pdftext import pdf_content
+from .pdftext import extract_pages, pdf_content
 from .profile import Profile
 from .report import Problem
 from .schema import PAPER_CM
-
-IDENTITY_FIELDS = {
-    "affiliation", "affiliations", "institution", "institutions", "organization",
-    "organisation", "company", "manager", "creator", "lastmodifiedby", "contributor",
-    "email", "orcid", "corresponding", "correspondence", "owner",
-}
-AUTHOR_FIELD = re.compile(
-    r"(?:short|running|pdf|docx|corresponding|contact|lead|first|last|submitting|co)?authors?"
-    r"(?:meta(?:data)?|names?|list|short|running|notes?|affiliations?|institutions?|address(?:es)?"
-    r"|emails?|orcid|details?|info(?:rmation)?|contact|ids?)?"
-)
-CONTACT = re.compile(r"[\w.+-]+@[\w.-]+\.\w+|\b(?:\d{4}-){3}\d{3}[\dX]\b|[/\\](?:Users|home)[/\\]", re.I)
-
-
-def _check_field(location: str, name: str, value: str) -> None:
-    key = re.sub(r"[^a-z]", "", name.lower())
-    # PDF Creator normally names the producing application. XMP dc:creator names people.
-    if location == "PDF information" and key == "creator" and value.strip() == "LaTeX via pandoc":
-        return
-    if value.strip() and (key in IDENTITY_FIELDS or AUTHOR_FIELD.fullmatch(key) or CONTACT.search(value)):
-        raise ValueError(f"Anonymous submission: check {location} field {name!r} for identifying information.")
-
-
-def check_source_metadata(metadata: dict) -> None:
-    def visit(names: tuple[str, ...], node: object) -> None:
-        if isinstance(node, str):
-            for name in reversed(names):
-                _check_field("source metadata", name, node)
-        elif isinstance(node, list):
-            for item in node:
-                visit(names, item)
-        elif isinstance(node, dict):
-            if node.get("t") == "MetaMap":
-                for key, child in node["c"].items():
-                    visit((*names, key), child)
-            elif node.get("t") == "Image":
-                # The structure filter has expanded the destination to a local path.
-                attrs, caption, (_, title) = node["c"]
-                visit(names, ["image", attrs, caption, title])
-            else:
-                visit(names, node.get("c"))
-
-    for name, value in metadata.items():
-        if name != "references":  # the authors of cited works
-            visit((name,), value)
-
-
-def _check_xml_metadata(location: str, root: ET.Element) -> None:
-    for element in root.iter():
-        name = element.get("name") or element.tag.rsplit("}", 1)[-1]
-        if element is not root:
-            _check_field(location, name, "".join(element.itertext()))
-        for field, value in element.attrib.items():
-            _check_field(location, field.rsplit("}", 1)[-1], value)
-
 
 def _page_geometry(page, number: int, paper: str) -> None:
     # A landscape sheet and a rotated portrait sheet use the same stock.
@@ -115,10 +60,7 @@ def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_o
         if pages_only:
             return {"pages": len(pdf.pages)}
         if anonymous:
-            for key, value in (pdf.metadata or {}).items():
-                _check_field("PDF information", key, str(value))
-            if "/Metadata" in pdf.root_object:
-                _check_xml_metadata("PDF XMP", ET.fromstring(pdf.root_object["/Metadata"].get_data()))
+            check_pdf_metadata(pdf)
 
         names = pdf.named_destinations
         page_refs = {page.indirect_reference for page in pdf.pages}
@@ -146,10 +88,17 @@ def _pdf(path: Path, anonymous: bool, profile: Profile | None = None, *, pages_o
         if evidence:
             from .pdfart import pdf_artwork
 
-            pdf_content(evidence, path, pdf, profile)
+            pages = pdf_content(evidence, path, pdf, profile)
             pdf_artwork(evidence, pdf, separate_captions=bool(profile and profile.figures.placement == "captions_page"))
             pdf_links(evidence, links, {key: index + 1 for key, target in names.items()
                                         if (index := pdf.get_destination_page_number(target)) is not None})
+        if anonymous:
+            if not evidence:
+                pages, _ = extract_pages(path, pdf, profile)
+            if not pages:
+                raise Problem("ANONYMOUS_CONTENT", "Cannot inspect PDF text for identifying information.")
+            for number, page in enumerate(pages, 1):
+                check_text(f"PDF page {number}", page.text, page.joined, format="pdf", page=number)
         return {"pages": len(pdf.pages), "internal_links": len(links)}
 
 
@@ -183,9 +132,7 @@ def _docx(path: Path, anonymous: bool, evidence: Evidence | None = None) -> dict
         if damaged := archive.testzip():
             raise ValueError(f"Damaged DOCX part: {damaged}.")
         if anonymous:
-            for name in archive.namelist():
-                if name.startswith("docProps/") and name.endswith(".xml"):
-                    _check_xml_metadata(f"DOCX {name}", ET.fromstring(archive.read(name)))
+            check_package(archive)
 
         bookmarks: Counter[str] = Counter()
         anchors = []
