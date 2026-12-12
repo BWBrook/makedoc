@@ -92,6 +92,24 @@ def test_review_proof_marks_only_the_selected_pair(reviewed):
     page = (reviewed / "index.html").read_text()
     assert "Files for review" in page and "manuscript.docx" in page and "supplement.pdf" in page
     assert page.count("Reading copy only") == 2 and "cannot certify anonymity" in page
+    refs = page.split("References between documents</h2>")[1].split("</section>")[0]
+    assert "Fig. S1" in refs and "supplement.pdf" in refs and "fig-coverage-s1" in refs
+
+
+@needs_pdf
+def test_cannot_export_a_reference_without_the_target_document(tmp_path, capsys, monkeypatch):
+    from makedoc import build
+
+    config = copy_study(tmp_path)
+    data = sample()
+    data["packets"]["review"]["files"].pop()
+    config.write_text(yaml.safe_dump(data))
+    monkeypatch.setattr(build, "_render", lambda *a, **kw: pytest.fail("rendered an incomplete packet"))
+    for args in (["check", "--resolved", "-p", "blind"],
+                 ["verify", "--packet", "review", "--proof", str(tmp_path / "review")]):
+        assert main([*args, "-c", str(config), "--json"]) == 1
+        result = json.loads(capsys.readouterr().out)
+        assert result["findings"][0]["code"] == "PACKET_REFERENCE" and not result["installed"]
 
 
 @needs_pdf

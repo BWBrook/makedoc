@@ -32,7 +32,7 @@ from .manifest import InputFile, build_provenance, manifest_path, profile_inputs
 from .markup import source_differences
 from .markdown_scan import scan_markdown_lines
 from .outputs import check_destinations, destinations, publish, staging_directory
-from .packet import packets
+from .packet import Packet, packets
 from .prepare import prepare_markdown, structure_metadata
 from .production import Asset, assets, dimensions
 from .profile import Profile, load_config
@@ -535,7 +535,8 @@ def _linked_document(job: _Job, labels: dict, docx: bool) -> None:
         job.rasters = _plan_rasters(document, document_resources(document)[0], job.work)
 
 
-def _connect(jobs: list[_Job], report: Report, *, docx: bool = False) -> None:
+def _connect(jobs: list[_Job], report: Report, *, docx: bool = False,
+             selections: tuple[Packet, ...] = ()) -> None:
     profiles = {job.profile.name: job.profile for job in jobs}
     indexes = {job.profile.name: job.inventory for job in jobs}
     snapshots = {job.profile.name: list(job.inputs) for job in jobs}
@@ -551,6 +552,8 @@ def _connect(jobs: list[_Job], report: Report, *, docx: bool = False) -> None:
             labels = import_labels(job.profile, indexes)
             if labels:
                 report.measurements.setdefault(name, {})["references"] = job.inventory.imports
+                for packet in selections:
+                    packet.check_references(name, job.inventory.imports)
                 if report.operation != "check" and name in report.profiles:
                     _linked_document(job, labels, docx)
         except Problem as exc:
@@ -566,7 +569,8 @@ def check_resolved(profiles: list[Profile], config_file: InputFile, config: dict
     require_tools(())
     targets = destinations(profiles, FORMATS)
     batch = _BuildInputs(config_file, targets)
-    supply = {n for packet in packets(config).values() for n in packet.figures_from}
+    selections = tuple(packets(config).values())
+    supply = {n for packet in selections for n in packet.figures_from}
     jobs = []
     with tempfile.TemporaryDirectory(prefix="makedoc-check-") as temp:
         for index, profile in enumerate(expand(profiles, config, config_file.path)):
@@ -579,7 +583,7 @@ def check_resolved(profiles: list[Profile], config_file: InputFile, config: dict
                     report.results[profile.name] = "ok" if profile.name in report.profiles else "indexed"
             except (BuildError, OSError, ValueError) as exc:
                 report.failure(exc)
-        _connect(jobs, report)
+        _connect(jobs, report, selections=selections)
     check_destinations(_protected(jobs), targets)
     for entry in batch.files.values():
         entry.verify()
@@ -710,7 +714,8 @@ def build_profiles(
                 if not selected and strict and job.warnings:
                     raise BuildError("\n".join(job.warnings))
                 jobs.append(job)
-            _connect(jobs, report, docx="docx" in formats)
+            _connect(jobs, report, docx="docx" in formats,
+                     selections=(proof.packet,) if proof and proof.packet else ())
             check_destinations(_protected(jobs), targets)
             if proof:
                 proof.prepare(list(_protected(jobs)))

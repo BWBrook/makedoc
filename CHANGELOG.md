@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Block packets missing the target of a cross-document reference. Link each referenced file from the private proof.
+
 - Place and number separate legends and explicitly numbered tables by first mention with `legends_at_call` and `tables.placement: at_call`. Warn about stale numeric links to numbered tables.
 
 - Add `figures.placement: legends_end`. Require complete production artwork and a declared packet for any legends-only profile, including previews.

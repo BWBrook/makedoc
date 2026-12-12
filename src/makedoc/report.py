@@ -142,7 +142,14 @@ class Report:
                 record["profile"] = name(item.profile)
                 if item.code not in ("PDF_PAGE_LIMIT", "ANONYMOUS_METADATA", "ANONYMOUS_CONTENT",
                                      "REVIEW_VISIBLE", "PREVIEW_TOOL", "PACKET_CONFIG", "PACKET_SELECTION"):
-                    record["message"] = "Check the indicated item in the private build."
+                    record["message"] = {
+                        "PACKET_REFERENCE": "Add the document containing the referenced object to the packet files.",
+                        "DIRECTORY_OCCUPIED": "Choose a fresh destination for the proof.",
+                        "IMPORT_TARGET": "Check the target ID and profile in the imported document.",
+                        "ARTWORK_MISSING": "Check the original and delivery files for each selected figure.",
+                        "IMAGE_MISSING": "Check the figure source paths privately with check --resolved.",
+                        "PATH_COLLISION": "Keep inputs, build outputs and proof directories separate.",
+                    }.get(item.code, "Check the indicated item in the private build.")
                     record["remedy"] = ""
             findings.append(record)
         proof = dict(self.proof) if self.proof and not status else None

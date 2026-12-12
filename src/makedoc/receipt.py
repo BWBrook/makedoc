@@ -104,6 +104,11 @@ def _validate_checks(receipt: dict, details: dict) -> None:
             if hashes[0] != receipt["config_sha256"] or not all(HEX.fullmatch(h) for h in hashes):
                 raise ValueError
             doc = details["profiles"][name]
+            if receipt["packet"]:
+                for link in doc["measurements"].get("references", []):
+                    target = details["profiles"][link["profile"]]["labels"][link["id"]]
+                    if target[link["form"]] != link["text"] or target.get("ambiguous"):
+                        raise ValueError
             art = [f for f in receipt["files"] if f["profile"] == name and f["role"] == "artwork"]
             expected = doc["measurements"].get("delivery", [])
             if len(art) != len(expected):

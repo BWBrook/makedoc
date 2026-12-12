@@ -111,6 +111,27 @@ def _pages(docs: dict) -> str:
     return '<section id="pages"><h2>Page previews</h2>' + "".join(rows) + "</section>" if rows else ""
 
 
+def _references(receipt: dict, docs: dict) -> str:
+    rows = []
+    for name, doc in docs.items():
+        seen = set()
+        for ref in doc["measurements"].get("references", []):
+            target, key = ref["profile"], ref["id"]
+            if (target, key) in seen:
+                continue
+            seen.add((target, key))
+            destinations = [f for f in receipt["files"] if f["profile"] == target and f["role"] == "document"
+                            and (not receipt["packet"] or f["export"])]
+            label = docs.get(target, {}).get("labels", {}).get(key, {}).get("label", ref["text"])
+            links = " · ".join(link(f["path"], f["export"] or f["filename"]) for f in destinations)
+            rows.append(f'<div class="item">{e(name)} · {e(label)} <small>#{e(key)}</small> → {e(target)}'
+                        f'<div class="meta">{links or "Target indexed only. Include this profile to read its files."}</div></div>')
+    if not rows:
+        return ""
+    return ('<section><h2>References between documents</h2><div class="panel">'
+            + "".join(rows) + "</div></section>")
+
+
 def _attention(receipt: dict, docs: dict) -> str:
     groups = defaultdict(list)
     for name, doc in docs.items():
@@ -336,5 +357,6 @@ def render(receipt: dict, details: dict) -> str:
 <h1>{e(title)}</h1><div class="flex"><p>{reading} · {profiles} · {count} verified files</p>
 <span class="num">{e(receipt["fingerprint"][:12])}</span></div></header>
 <aside class="notice"><h3>Read these copies before sharing</h3><p>Review each document in full. Check the figures, captions, equations and page breaks. Keep this folder private.</p>{blind}</aside>
-{_delivery(receipt)}{changes}{_documents(receipt, docs)}{_attention(receipt, docs)}{pages}{art}{claims}{_evidence(receipt, docs)}
+{_delivery(receipt)}{changes}{_documents(receipt, docs)}{_references(receipt, docs)}
+{_attention(receipt, docs)}{pages}{art}{claims}{_evidence(receipt, docs)}
 </main><footer class="flex">Private working copy · {e(date)} UTC<a href="#top">Back to top ↑</a></footer></body></html>"""

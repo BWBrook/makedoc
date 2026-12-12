@@ -53,6 +53,13 @@ class Packet:
         if len(names) != len(set(names)):
             raise Problem("PACKET_CONFIG", "A production figure name conflicts with another delivery file.")
 
+    def check_references(self, profile: str, references: list[dict]) -> None:
+        if profile in self.profiles:
+            for link in references:
+                if link["profile"] not in self.profiles:
+                    raise Problem("PACKET_REFERENCE", f"Packet {self.name} omits the referenced profile "
+                                  f"{link['profile']} for #{link['id']}. Include its document in files.")
+
     def assign(self, members: list[dict]) -> None:
         available = {(f["profile"], f["format"]): f for f in members if f["role"] == "document"}
         for file in self.files:

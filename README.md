@@ -323,6 +323,8 @@ Use `figures: {placement: legends_at_call}` for a separate legend immediately af
 
 Link each item in a top-level paragraph. When one paragraph introduces several items, their order follows the links. Automatic references, ordinary links and repeated mentions are supported. The main figure and table counters are independent. Supplementary figure IDs keep their explicit `-s1` numbers. Captions, table cells, bibliography entries and imported references never choose placement. Move a first mention out of a heading, note, quote, list or nested block. An uncited object stops the build. See the [three arrangements of one article](testbed/study/README.md).
 
+Include every profile the text refers to in the packet’s `files` list. `check --resolved` checks membership before rendering. The proof lists the destination document beside each imported label. A single-profile proof can still index a reference without building or exporting the other file.
+
 ## Development
 
 ```bash
