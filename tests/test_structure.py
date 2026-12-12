@@ -246,3 +246,31 @@ def test_in_place_uncaptioned_image_does_not_leave_a_gap_in_figure_numbers(tmp_p
     ), figures={"placement": "in_place"}))
 
     assert [figure.label for figure in arranged_figures(resolved.blocks)] == ["Fig. 1.", "Fig. 2."]
+
+
+@pytest.mark.parametrize("opener", ["<!-- unfinished", "```text\nCode sample"])
+def test_swallowed_source_boundaries_name_the_source(tmp_path: Path, opener: str) -> None:
+    profile = manuscript(tmp_path, {
+        "first.md": f"# Title\n\n{opener}\n",
+        "second.md": "## Methods\n\nEssential measurements.\n\n<!-- note -->\n\nEnd.\n",
+    })
+    with pytest.raises(BuildError, match="first.md.*unclosed block"):
+        resolve(profile)
+
+
+@pytest.mark.parametrize("identifier", ["authors", "figures"])
+def test_nonempty_placeholder_cannot_erase_prose(tmp_path: Path, identifier: str) -> None:
+    profile = manuscript(
+        tmp_path, f"# Title\n\n::: {{#{identifier}}}\nSix sites excluded.\n:::\n\n![Survey.]({FIG}){{#fig-s}}\n",
+        figures={"placement": "inline"}, author_metadata=str(TESTBED_CONFIG.parent.parent / "manuscript/authors.yaml"),
+    )
+    with pytest.raises(BuildError, match=identifier + '.*contains content'):
+        resolve(profile)
+
+
+def test_markdown_hard_break_between_images_keeps_both_captions(tmp_path: Path) -> None:
+    profile = manuscript(tmp_path, f"![First.]({FIG}){{#fig-x}}  \n![Second.]({FIG}){{#fig-y}}\n")
+    figures = arranged_figures(resolve(profile).blocks)
+    assert [(f.id, f.label, f.caption) for f in figures] == [
+        ("fig-x", "Fig. 1.", "First."), ("fig-y", "Fig. 2.", "Second."),
+    ]

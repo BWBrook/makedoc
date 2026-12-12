@@ -111,8 +111,8 @@ def test_prepare_markdown_marks_each_source_directory(tmp_path: Path) -> None:
 
     prepared = prepare_markdown(profile)
 
-    first = f"```{{=makedoc-source}}\n{(tmp_path / 'one').resolve()}\n```"
-    second = f"```{{=makedoc-source}}\n{(tmp_path / 'two').resolve()}\n```"
+    first = f"```{{=makedoc-source}}\n1 {(tmp_path / 'one/a.md').resolve()}\n```"
+    second = f"```{{=makedoc-source}}\n2 {(tmp_path / 'two/b.md').resolve()}\n```"
     assert prepared.index(first) < prepared.index("A.") < prepared.index(second) < prepared.index("B.")
 
 

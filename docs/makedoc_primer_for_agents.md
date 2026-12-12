@@ -105,7 +105,7 @@ affiliations:
   aff2: Institute of Ecology, Example Centre, City, Country
 ```
 
-Every author needs at least one affiliation key that exists under `affiliations`. Affiliations are numbered in order of first use.
+Every author needs at least one affiliation key that exists under `affiliations`. Affiliations are numbered in order of first use. Write `corresponding: false` as a boolean without quotation marks. For blinded review, check both the text and file properties. Leaving out `author_metadata` alone cannot remove an identity from manuscript metadata.
 
 ### 3.4 Bibliography
 
@@ -129,7 +129,7 @@ references:
 ...
 ```
 
-Give each entry both `id` and `citation-key`, equal to the `@key` used in the text. Keep one bibliography file per repository.
+Give each entry a unique string `id` equal to the key after `@` in the text. If present, `citation-key` must match it. Keep one bibliography file per repository.
 
 ### 3.5 Citation style
 
@@ -173,7 +173,7 @@ profiles:
     figures: {placement: captions_page}
 ```
 
-`common` is ignored by makedoc itself; it only carries the YAML anchor. Unknown keys are errors, so a typo is caught by `makedoc check`.
+`common` carries the YAML anchor. A profile may override a merged default once. Duplicate explicit YAML keys and unknown profile keys fail validation. Use finite positive margins that leave room for the text.
 
 Select profiles with `-p NAME` (repeatable) or `--all`. With neither, `default_profile` is used.
 
@@ -207,17 +207,17 @@ A raw block (```` ```{=latex} ````) in the body is passed to LaTeX and ignored b
 
 ## 5. Checks, warnings and what a green build means
 
-`makedoc check` fails on an invalid config, a missing input file, a `[REF]` placeholder, a hand-typed author–year citation, a table row with the wrong number of cells, or a cited key missing from the bibliography. Uncited bibliography entries are counted, not failed. It does not look at figure image files: a missing image is caught by `makedoc build`.
+`makedoc check` reports invalid config or author data, missing declared inputs, a `[REF]` placeholder, a hand-typed author–year citation, a pipe-table header or row that disagrees with its separator, ambiguous bibliography IDs and missing citations. Unused references are counted. Image files are checked during rendering.
 
-`makedoc build` does not run those checks, so drafts with unfinished citations still build. It prints every Pandoc and LaTeX warning as `warning [profile]: ...`. Use `--strict` for a submission build so that a warning is a failure.
+`makedoc build` permits unfinished citations in drafts. It always checks for excess table cells and ambiguous bibliographies. Close divs, code fences and comments within a source file. Leave author and figure placeholders empty. Keep all outputs and retained intermediates separate from the inputs.
 
-A build fails, and writes no output for that format, when a character has no glyph in the PDF font, an image file is missing from a figure line, a PNG is 16-bit with alpha, or a required LaTeX package is absent.
+Use `--strict` to reject warnings. The build stages all selected profiles. A render failure, strict warning or mid-build input edit leaves the last successful outputs untouched. Check status before using any file. With `--workdir DIR`, inspect rejected drafts in the work directory. A single-format build leaves the other format alone.
 
 A passing build means the pipeline ran. It does not mean the document is right. Open the PDF and the DOCX: look at tables that might overflow the page, figure sizes, the reference list, and the title page.
 
 ## 6. Reproducibility
 
-Each build writes `<output_stem>_build_manifest.json` in the output directory with the makedoc, Pandoc and xelatex versions, the manuscript repository's commit, the resolved profile, SHA-256 hashes of every input (figure images included) and output, and the warnings.
+The manifest `<output_stem>_build_manifest.json` records tool versions, manuscript Git state, resolved settings, warnings and SHA-256 hashes of declared build inputs, local figures and requested outputs. PDF builds add local manuscript dependencies found by the TeX recorder. Pin remote resources locally if they matter. Keep absolute paths in manifests and work files out of blinded submissions.
 
 The makedoc version is fixed by the tag in the `uvx --from ...@TAG` spec; use a commit hash there for an immutable pin. To move to a newer makedoc, change the pin, rebuild, inspect the outputs, and commit the pin change with them.
 

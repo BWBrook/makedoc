@@ -6,15 +6,16 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .markdown_scan import MarkdownLine, scan_markdown_lines
+from .markdown_scan import QUOTE_RE, MarkdownLine, scan_markdown_lines
 
 
 PLACEHOLDER_RE = re.compile(r"\[REF\]")
 MANUAL_CITE_RE = re.compile(r"\(([A-Z][^)]*(?:19|20)\d{2}[a-z]?[^)]*)\)")
-BRACKETED_PANDOC_CITE_RE = re.compile(r"\[[^\]]*@[-A-Za-z0-9_:.]+[^\]]*\]")
-NARRATIVE_PANDOC_CITE_RE = re.compile(r"@[-A-Za-z0-9_:.]+")
+BRACKETED_PANDOC_CITE_RE = re.compile(r"\[[^\]]*@[-\w:.]+[^\]]*\]")
+NARRATIVE_PANDOC_CITE_RE = re.compile(r"@[-\w:.]+")
 YEAR_RE = re.compile(r"(?:19|20)\d{2}[a-z]?")
-TABLE_DELIM_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$")
+TABLE_CELL_DELIM_RE = re.compile(r"\s*:?-+:?\s*")
+TABLE_TOKEN_RE = re.compile(r"\\\(.*?\\\)|\\\[.*?\\\]|\\.|\$(?!\s)(?:\\.|[^$\\])*(?<!\s)\$(?!\d)|\|")
 
 
 @dataclass(frozen=True)
@@ -24,80 +25,66 @@ class LintError:
     message: str
 
 
-def split_table_cells(line: str) -> list[str]:
-    """Split a markdown table row into cells, respecting escaped pipes."""
-    cells: list[str] = []
-    current: list[str] = []
-    escaped = False
-    for ch in line.rstrip("\n"):
-        if escaped:
-            current.append(ch)
-            escaped = False
-            continue
-        if ch == "\\":
-            current.append(ch)
-            escaped = True
-            continue
-        if ch == "|":
-            cells.append("".join(current))
-            current = []
-            continue
-        current.append(ch)
-    cells.append("".join(current))
+def _separator_width(line: str) -> int:
+    if "|" not in line and "+" not in line:
+        return 0
+    body = QUOTE_RE.sub("", line, count=1).strip().removeprefix("|").removesuffix("|")
+    parts = re.split(r"[|+]", body)
+    return len(parts) if all(TABLE_CELL_DELIM_RE.fullmatch(part) for part in parts) else 0
 
-    if cells and cells[0].strip() == "":
-        cells = cells[1:]
-    if cells and cells[-1].strip() == "":
-        cells = cells[:-1]
+
+def _table_cells(line: MarkdownLine) -> list[str]:
+    """Split at unescaped pipes outside code, comments and inline math."""
+    start = QUOTE_RE.match(line.raw).end()
+    cells = []
+    for match in TABLE_TOKEN_RE.finditer(line.searchable):
+        if match[0] == "|":
+            cells.append(line.raw[start:match.start()].strip())
+            start = match.end()
+    if not cells:
+        return []
+    if not cells[0]:
+        cells.pop(0)
+    if last := line.raw[start:].strip():
+        cells.append(last)
     return cells
 
 
-def check_table_block(
-    source: Path,
-    lines: list[MarkdownLine],
-    start_idx: int,
-) -> tuple[list[LintError], int]:
-    errors: list[LintError] = []
-    header_line = lines[start_idx].raw
-    expected_cells = len(split_table_cells(header_line))
-    if expected_cells == 0:
-        return errors, start_idx + 1
-
-    idx = start_idx + 2  # skip header + delimiter
-    while idx < len(lines):
-        line = lines[idx]
-        if line.line != lines[idx - 1].line + 1:
-            break
-
-        stripped = line.raw.strip()
-        if stripped == "" or "|" not in line.raw:
-            break
-        if TABLE_DELIM_RE.match(line.raw):
-            break
-
-        cells = split_table_cells(line.raw)
-        if len(cells) != expected_cells:
-            errors.append(
-                LintError(
-                    source=source,
-                    line=line.line,
-                    message=(
-                        "Malformed markdown table row: expected "
-                        f"{expected_cells} cells, found {len(cells)}."
-                    ),
-                )
-            )
-        if any(cell.strip() == "$" for cell in cells):
-            errors.append(
-                LintError(
-                    source=source,
-                    line=line.line,
-                    message="Suspicious table cell containing lone '$' token.",
-                )
-            )
+def _table_errors(source: Path, lines: list[MarkdownLine], *, loss_only: bool) -> list[LintError]:
+    errors = []
+    idx = 0
+    while idx + 1 < len(lines):
+        header, separator = lines[idx], lines[idx + 1]
         idx += 1
+        if header.line + 1 != separator.line or "|" not in header.searchable:
+            continue
+        width = _separator_width(separator.raw)
+        if not width:
+            continue
+        # Pandoc silently discards cells beyond the width set by the separator.
+        row = header
+        while cells := _table_cells(row):
+            if len(cells) > width or (not loss_only and len(cells) < width):
+                kind = "header" if row is header else "row"
+                errors.append(LintError(
+                    source, row.line, f"Malformed markdown table {kind}: expected {width} cells, "
+                    f"found {len(cells)} (separator on line {separator.line}).",
+                ))
+            if not loss_only and "$" in cells:
+                errors.append(LintError(source, row.line, "Suspicious table cell containing lone '$' token."))
+            idx += 1
+            if idx == len(lines) or lines[idx].line != lines[idx - 1].line + 1:
+                break
+            row = lines[idx]
+    return errors
 
-    return errors, idx
+
+def lint_tables(sources: list[Path]) -> list[LintError]:
+    return [
+        error
+        for source in sources
+        for error in _table_errors(source, scan_markdown_lines(source), loss_only=True)
+    ]
 
 
 def has_manual_citation(text: str) -> bool:
@@ -133,19 +120,7 @@ def lint_source(source: Path) -> list[LintError]:
                 )
             )
 
-    idx = 0
-    while idx < len(lines) - 1:
-        if (
-            lines[idx].line + 1 == lines[idx + 1].line
-            and "|" in lines[idx].raw
-            and TABLE_DELIM_RE.match(lines[idx + 1].raw)
-        ):
-            table_errors, next_idx = check_table_block(source, lines, idx)
-            errors.extend(table_errors)
-            idx = next_idx
-            continue
-        idx += 1
-
+    errors.extend(_table_errors(source, lines, loss_only=False))
     return errors
 
 

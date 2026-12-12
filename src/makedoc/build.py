@@ -1,4 +1,4 @@
-"""Run Pandoc for one profile and post-process the results."""
+"""Resolve and stage the selected profiles before publishing any of their outputs."""
 
 from __future__ import annotations
 
@@ -8,18 +8,20 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .docx import normalize_docx
-from .layout import render_layout
-from .manifest import write_manifest
 import yaml
 
+from .docx import normalize_docx
+from .layout import render_layout
+from .lint import lint_tables
+from .manifest import InputFile, manifest_path, manuscript_git, profile_inputs, write_manifest
+from .outputs import check_destinations, destinations, publish
 from .prepare import prepare_markdown, structure_metadata
 from .profile import Profile
+from .refs import load_bibliography_keys
 from .report import collect_warnings, warn
 
 PANDOC_FROM = "markdown+yaml_metadata_block+tex_math_dollars+tex_math_single_backslash"
@@ -106,15 +108,15 @@ def document_images(resolved: Path) -> list[Path]:
         if isinstance(node, dict):
             if node.get("t") == "Image":
                 path = Path(node["c"][2][0])
-                if path.is_absolute() and path.resolve() not in found:
-                    found.append(path.resolve())
+                if path.is_absolute() and path not in found:
+                    found.append(path)
             for value in node.values():
                 visit(value)
         elif isinstance(node, list):
             for value in node:
                 visit(value)
 
-    visit(json.loads(resolved.read_text(encoding="utf-8"))["blocks"])
+    visit(json.loads(resolved.read_text(encoding="utf-8")))
     return found
 
 
@@ -160,6 +162,7 @@ def _build_pdf(profile: Profile, resolved: Path, work: Path) -> tuple[Path, list
         "--metadata", f"makedoc-layout={layout}",
         f"--lua-filter={UNICODE_FILTER}",
         f"--pdf-engine={PDF_ENGINE}",
+        "--pdf-engine-opt=-recorder",
         f"--pdf-engine-opt=-output-directory={latex_dir}",
         "-o", str(staged),
     ]
@@ -200,7 +203,7 @@ def _with_raster_images(resolved: Path, work: Path) -> Path:
             for value in node:
                 visit(value)
 
-    visit(document["blocks"])
+    visit(document)
     if not converted:
         return resolved
     target = work / "resolved_docx.json"
@@ -231,48 +234,163 @@ def _build_docx(profile: Profile, resolved: Path, work: Path) -> tuple[Path, lis
     return staged, warnings
 
 
+@dataclass
+class _Job:
+    profile: Profile
+    work: Path
+    keep: Path | None
+    inputs: list[InputFile]
+    warnings: list[str]
+    tex_files: set[Path] = field(default_factory=set)
+
+
+def _prepare(profile: Profile, config: InputFile, work: Path, keep: Path | None) -> _Job:
+    work.mkdir()
+    inputs = [config, *(InputFile.capture(path) for path in profile_inputs(profile))]
+    load_bibliography_keys(Path(profile.bibliography))
+    problems = lint_tables([Path(path) for path in profile.manuscript_sources])
+    if problems:
+        raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
+    resolved, warnings = _resolve(profile, work)
+    inputs.extend(InputFile.capture(path) for path in document_images(resolved))
+    return _Job(profile, work, keep, inputs, warnings)
+
+
+def _record_tex_inputs(job: _Job, started: int) -> None:
+    recorder = job.work / "latex/input.fls"
+    if not recorder.is_file():
+        return
+    trees = subprocess.run(["kpsewhich", "--expand-path=$TEXMF"], capture_output=True, text=True)
+    texmf = [Path(root).resolve() for root in trees.stdout.strip().split(os.pathsep) if root]
+    work = job.work.resolve()
+    known = {p.path for p in job.inputs}
+    base = Path.cwd()
+    for line in dict.fromkeys(recorder.read_text(encoding="utf-8", errors="replace").splitlines()):
+        if line.startswith("PWD "):
+            base = Path(line[4:])
+        if not line.startswith("INPUT "):
+            continue
+        path = base / line[6:]
+        if path in known or not path.is_file():
+            continue
+        resolved = path.resolve()
+        if resolved.is_relative_to(work):
+            continue
+        job.tex_files.add(path)
+        if any(resolved.is_relative_to(root) for root in texmf):
+            continue
+        item = InputFile.capture(path)
+        if item.changed_ns >= started:
+            raise BuildError(f"TeX input changed during build: {path}. Rebuild from the saved sources.")
+        job.inputs.append(item)
+        known.add(path)
+
+
+def _render(job: _Job, formats: tuple[str, ...], started: int) -> dict[Path, Path]:
+    outputs = {}
+    resolved = job.work / "resolved.json"
+    with collect_warnings() as warnings:
+        for fmt in formats:
+            if fmt == "pdf":
+                if job.keep:
+                    (job.keep / "latex").mkdir(parents=True, exist_ok=True)
+                staged, messages = _build_pdf(job.profile, resolved, job.work)
+                _record_tex_inputs(job, started)
+            else:
+                staged, messages = _build_docx(job.profile, resolved, job.work)
+            outputs[Path(getattr(job.profile, f"{fmt}_out"))] = staged
+            job.warnings.extend(f"{fmt}: {message}" for message in messages)
+        job.warnings.extend(warnings)
+    return outputs
+
+
+def _protected(jobs: list[_Job]) -> set[Path]:
+    paths = {item.path for job in jobs for item in job.inputs}
+    paths.update(path for job in jobs for path in job.tex_files)
+    paths.update(Path(p) for job in jobs for p in job.profile.lint_sources)
+    return paths
+
+
+def _keep_work(jobs: list[_Job], targets: list[tuple[Path, str]], *, failed: bool) -> None:
+    files = []
+    for job in jobs:
+        if job.keep:
+            for source in job.work.rglob("*"):
+                if not source.is_file() or source.name == "manifest.json":
+                    continue
+                if not failed and source.name in ("out.pdf", "out.docx"):
+                    continue
+                files.append((job.keep / source.relative_to(job.work), source))
+    if files:
+        check_destinations(_protected(jobs), targets + [(p, "retained work") for p, _ in files])
+        for path, source in files:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, path)
+
+
+def build_profiles(
+    profiles: list[Profile],
+    config: InputFile,
+    formats: tuple[str, ...] = FORMATS,
+    workdir: Path | None = None,
+    *,
+    strict: bool = False,
+) -> list[BuildResult]:
+    """Render privately, then install the selected outputs and their receipts as one set."""
+    require_tools(formats)
+    started = time.time_ns()
+    targets = destinations(profiles, formats)
+    git = manuscript_git(config.path)
+    results = []
+    outputs = {}
+    manifests = {}
+    jobs = []
+    profile = profiles[0]
+    with tempfile.TemporaryDirectory(prefix="makedoc-") as temp:
+        try:
+            check_destinations([config.path], targets)
+            for index, profile in enumerate(profiles):
+                keep = workdir
+                if keep and len(profiles) > 1:
+                    if Path(profile.name).name != profile.name or profile.name == "..":
+                        raise BuildError(f"Unsafe work directory name for profile {profile.name!r}.")
+                    keep = keep / profile.name
+                jobs.append(_prepare(profile, config, Path(temp) / str(index), keep))
+            check_destinations(_protected(jobs), targets)
+            failed = True
+            try:
+                for job in jobs:
+                    profile = job.profile
+                    staged = _render(job, formats, started)
+                    if strict and job.warnings:
+                        details = "\n".join(f"warning [{profile.name}]: {w}" for w in job.warnings)
+                        raise BuildError(f"{len(job.warnings)} warning(s) with --strict\n{details}")
+                    target = manifest_path(profile)
+                    manifest = job.work / "manifest.json"
+                    write_manifest(manifest, profile, git, job.inputs, staged, job.warnings)
+                    outputs.update(staged)
+                    manifests[target] = manifest
+                    results.append(BuildResult(profile, list(staged), target, job.warnings))
+                failed = False
+            finally:
+                _keep_work(jobs, targets, failed=failed)
+
+            def check_inputs() -> None:
+                check_destinations(_protected(jobs), targets)
+                for job in jobs:
+                    for item in job.inputs:
+                        item.verify()
+
+            publish({**outputs, **manifests}, check_inputs)
+        except (ValueError, OSError, BuildError) as exc:
+            raise BuildError(f"[{profile.name}] {exc}") from exc
+    return results
+
+
 def build_profile(
     profile: Profile,
     config_path: Path,
     formats: tuple[str, ...] = FORMATS,
     workdir: Path | None = None,
 ) -> BuildResult:
-    """Build the requested formats for one profile.
-
-    Intermediates go to `workdir` when given (and are kept), otherwise to a temporary
-    directory. Outputs are moved into place only after each format succeeds.
-    """
-    require_tools(formats)
-    with collect_warnings() as own_warnings, _work_directory(workdir) as work:
-        try:
-            resolved, structure_warnings = _resolve(profile, work)
-        except ValueError as exc:
-            raise BuildError(str(exc)) from exc
-
-        Path(profile.output_dir).mkdir(parents=True, exist_ok=True)
-        outputs: list[Path] = []
-        pandoc_warnings: list[str] = []
-        builders = {"pdf": (_build_pdf, profile.pdf_out), "docx": (_build_docx, profile.docx_out)}
-        for fmt in formats:
-            builder, target = builders[fmt]
-            try:
-                staged, fmt_warnings = builder(profile, resolved, work)
-            except ValueError as exc:
-                raise BuildError(str(exc)) from exc
-            shutil.move(staged, target)
-            outputs.append(Path(target))
-            pandoc_warnings.extend(f"{fmt}: {w}" for w in fmt_warnings)
-
-        warnings = own_warnings + structure_warnings + pandoc_warnings
-        manifest = write_manifest(profile, config_path, outputs, warnings, document_images(resolved))
-        return BuildResult(profile=profile, outputs=outputs, manifest=manifest, warnings=warnings)
-
-
-@contextmanager
-def _work_directory(workdir: Path | None) -> Iterator[Path]:
-    if workdir is not None:
-        workdir.mkdir(parents=True, exist_ok=True)
-        yield workdir
-        return
-    with tempfile.TemporaryDirectory(prefix="makedoc-") as temp:
-        yield Path(temp)
+    return build_profiles([profile], InputFile.capture(config_path.resolve()), formats, workdir)[0]

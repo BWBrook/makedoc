@@ -5,8 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from .prepare import load_author_metadata
 from .profile import load_config, resolve_profile
 from .schema import (
     ALLOWED_FIGURE_KEYS,
@@ -23,8 +22,12 @@ def append_error(errors: list[str], message: str) -> None:
     errors.append(message)
 
 
+def _unknown_keys(mapping: dict, allowed: set[str]) -> list[str]:
+    return sorted(str(key) for key in mapping if key not in allowed)
+
+
 def validate_schema(config: dict[str, Any], errors: list[str]) -> dict[str, Any]:
-    unknown_top = sorted(set(config.keys()) - ALLOWED_TOP_LEVEL_KEYS)
+    unknown_top = _unknown_keys(config, ALLOWED_TOP_LEVEL_KEYS)
     if unknown_top:
         append_error(errors, f"Unknown top-level config keys: {', '.join(unknown_top)}")
 
@@ -51,74 +54,29 @@ def validate_schema(config: dict[str, Any], errors: list[str]) -> dict[str, Any]
                     f"Profile '{name}' uses '{key}', removed in makedoc 2: {instruction} "
                     "(see MIGRATING.md).",
                 )
-        fonts = raw_profile.get("fonts")
-        if isinstance(fonts, dict):
-            unknown_font_keys = sorted(set(fonts) - set(FONT_KEYS))
-            if unknown_font_keys:
-                append_error(
-                    errors, f"Profile '{name}' fonts has unknown keys: {', '.join(unknown_font_keys)}"
-                )
-
-        unknown_profile_keys = sorted(
-            set(raw_profile.keys()) - ALLOWED_PROFILE_KEYS - set(REMOVED_PROFILE_KEYS)
-        )
+        unknown_profile_keys = _unknown_keys(raw_profile, ALLOWED_PROFILE_KEYS | set(REMOVED_PROFILE_KEYS))
         if unknown_profile_keys:
             append_error(
                 errors,
                 f"Profile '{name}' has unknown keys: {', '.join(unknown_profile_keys)}",
             )
 
-        figures = raw_profile.get("figures")
-        if figures is not None:
-            if not isinstance(figures, dict):
-                append_error(errors, f"Profile '{name}' key 'figures' must be a mapping.")
-            else:
-                unknown_figure_keys = sorted(set(figures.keys()) - ALLOWED_FIGURE_KEYS)
-                if unknown_figure_keys:
-                    append_error(
-                        errors,
-                        (
-                            f"Profile '{name}' figures has unknown keys: "
-                            f"{', '.join(unknown_figure_keys)}"
-                        ),
-                    )
-
-        margins = raw_profile.get("margins")
-        if margins is not None:
-            if not isinstance(margins, dict):
-                append_error(errors, f"Profile '{name}' key 'margins' must be a mapping.")
-            else:
-                unknown_margin_keys = sorted(set(margins.keys()) - ALLOWED_MARGIN_KEYS)
-                if unknown_margin_keys:
-                    append_error(
-                        errors,
-                        (
-                            f"Profile '{name}' margins has unknown keys: "
-                            f"{', '.join(unknown_margin_keys)}"
-                        ),
-                    )
-
-        review_markup = raw_profile.get("review_markup")
-        if review_markup is not None:
-            if isinstance(review_markup, bool):
-                pass
-            elif not isinstance(review_markup, dict):
-                append_error(
-                    errors,
-                    f"Profile '{name}' key 'review_markup' must be a boolean or mapping.",
-                )
-            else:
-                unknown_review_keys = sorted(
-                    set(review_markup.keys()) - ALLOWED_REVIEW_MARKUP_KEYS
-                )
-                if unknown_review_keys:
-                    append_error(
-                        errors,
-                        (
-                            f"Profile '{name}' review_markup has unknown keys: "
-                            f"{', '.join(unknown_review_keys)}"
-                        ),
-                    )
+        for key, allowed in (
+            ("figures", ALLOWED_FIGURE_KEYS),
+            ("margins", ALLOWED_MARGIN_KEYS),
+            ("fonts", set(FONT_KEYS)),
+            ("review_markup", ALLOWED_REVIEW_MARKUP_KEYS),
+        ):
+            value = raw_profile.get(key)
+            if value is None or (key == "review_markup" and isinstance(value, bool)):
+                continue
+            if not isinstance(value, dict):
+                expected = "a boolean or mapping" if key == "review_markup" else "a mapping"
+                append_error(errors, f"Profile '{name}' key '{key}' must be {expected}.")
+                continue
+            unknown = _unknown_keys(value, allowed)
+            if unknown:
+                append_error(errors, f"Profile '{name}' {key} has unknown keys: {', '.join(unknown)}")
 
     return profiles
 
@@ -169,6 +127,13 @@ def validate_selected_profiles(
                     errors,
                     f"Profile '{profile.name}' path missing ({label}): {path}",
                 )
+            elif not path.is_file():
+                append_error(errors, f"Profile '{profile.name}' {label} must be a file: {path}")
+            elif label == "author_metadata":
+                try:
+                    load_author_metadata(path)
+                except ValueError as exc:
+                    append_error(errors, f"Profile '{profile.name}' {path}: {exc}")
 
 
 def validate_config(config_path: Path, profile_names: list[str], *, check_paths: bool = True) -> list[str]:
@@ -176,7 +141,7 @@ def validate_config(config_path: Path, profile_names: list[str], *, check_paths:
     errors: list[str] = []
     try:
         config = load_config(config_path)
-    except (ValueError, yaml.YAMLError) as exc:
+    except ValueError as exc:
         return [str(exc)]
     if validate_schema(config, errors):
         validate_selected_profiles(

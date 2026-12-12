@@ -6,15 +6,14 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
-
 from .markdown_scan import scan_markdown_lines
+from .yaml_load import load_yaml
 
 
 # Pandoc's key grammar: a letter, digit or underscore, then alphanumerics with single
 # internal punctuation marks; or any key wrapped in braces, as in @{key}.
 CITE_PATTERN = re.compile(
-    r"(?<![\w/])@(?:\{(?P<braced>[^}\s]+)\}|(?P<bare>[A-Za-z0-9_]+(?:[:.#$%&\-+?<>~/][A-Za-z0-9_]+)*))"
+    r"(?<![\w/\\])@(?:\{(?P<braced>[^}\s]+)\}|(?P<bare>\w+(?:[:.#$%&\-+?<>~/]\w+)*))"
 )
 
 
@@ -26,17 +25,26 @@ class CitationHit:
 
 
 def load_bibliography_keys(path: Path) -> set[str]:
-    with path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
-    refs = data.get("references") or []
-    keys: set[str] = set()
-    for ref in refs:
+    data = load_yaml(path)
+    if data is None or data == {} or data == {"references": None}:
+        return set()
+    if not isinstance(data, dict) or not isinstance(data.get("references"), list):
+        raise ValueError(f"{path}: expected a CSL YAML 'references' list.")
+
+    entries: dict[str, int] = {}
+    for index, ref in enumerate(data["references"], start=1):
+        where = f"{path}: bibliography entry {index}"
         if not isinstance(ref, dict):
-            continue
-        key = ref.get("citation-key") or ref.get("id")
-        if isinstance(key, str) and key.strip():
-            keys.add(key.strip())
-    return keys
+            raise ValueError(f"{where} must be a mapping.")
+        key = ref.get("id")
+        if not isinstance(key, str) or not key or key != key.strip():
+            raise ValueError(f"{where} needs a non-empty string 'id' without surrounding whitespace.")
+        if "citation-key" in ref and ref["citation-key"] != key:
+            raise ValueError(f"{where} has citation-key {ref['citation-key']!r} but id {key!r}.")
+        if key in entries:
+            raise ValueError(f"{path}: duplicate bibliography id {key!r} in entries {entries[key]} and {index}.")
+        entries[key] = index
+    return set(entries)
 
 
 def scan_citations(source: Path) -> list[CitationHit]:

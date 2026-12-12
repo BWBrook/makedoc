@@ -4,7 +4,7 @@
 
 makedoc builds journal-ready PDF and DOCX manuscripts from Markdown sources, figures, a bibliography and a YAML build profile. The manuscript stays in its own repository; makedoc is the build tool it calls.
 
-This is **version 2**. If you have a repository that built with the v1 Makefile, read [MIGRATING.md](MIGRATING.md).
+This is **version 2**. If you have a repository that built with the v1 Makefile, read [MIGRATING.md](MIGRATING.md). This README describes the checkout. See [unreleased changes](CHANGELOG.md) for differences from the installation examples.
 
 ## Install
 
@@ -63,7 +63,9 @@ Every command that reads a config takes `-c PATH` (default `settings/build.yaml`
 
 Exit codes: 0 on success, 1 when a check or build fails.
 
-A build always starts from the sources; there is no incremental state to go stale. Each build uses its own temporary work directory, so builds of different profiles or papers can run at the same time.
+A build starts from the sources in a private directory. Give each profile distinct output paths. A build refuses collisions with inputs, other selected outputs and retained work files. Builds can render concurrently. On macOS and Linux, makedoc locks the output directories during replacement and rollback.
+
+All selected profiles must finish before makedoc replaces any final files. A render error, a changed input or a warning under `--strict` leaves the previous successful outputs in place. Check the exit status before using those files. With `--workdir DIR`, a strict failure can leave drafts as `out.pdf` or `out.docx` there. A single-format build refreshes only that format and its manifest.
 
 ## Build profiles
 
@@ -108,11 +110,11 @@ profiles:
       enabled: false               # render CriticMarkup-style tokens as visible traces
 ```
 
-A top-level `common:` key is ignored by makedoc, so it can hold a YAML anchor shared by several profiles (`<<: *common`). Unknown keys are errors.
+A top-level `common:` key can hold a YAML anchor shared by several profiles (`<<: *common`). Local overrides are allowed. Unknown profile keys and duplicate explicit YAML keys are errors. Margins must be finite and leave a positive text area. Use unquoted `true` or `false` for an author's `corresponding` flag.
 
 ## What the build does to the sources
 
-- **Authors.** With `author_metadata` set, an author block with superscript affiliations replaces `<div id="authors"></div>`, or follows the first `# Title` heading if that placeholder is absent. A page break follows it.
+- **Authors.** With `author_metadata` set, an author block with superscript affiliations replaces `<div id="authors"></div>`, or follows the first `# Title` heading if that placeholder is absent. A page break follows it. Omitting this setting does not anonymise the files. Manuscript metadata can identify authors in both formats.
 - **Sections.** The first `Introduction` heading starts a new page. A `References` heading receives the bibliography, on a new page unless `references_new_page: false`. Without that heading the bibliography follows the text, before any figures placed at the end.
 - **Figures.** A figure is a paragraph holding only an image, normally with an attribute block: `![Caption.](../figures/fig1.png){#fig-one width=90%}`. Several such lines in a row, one image per line, are each a figure. Image paths are relative to the Markdown file. An id ending in `-s1`, `-s2`, … marks a supplementary figure. Link to a figure with `Fig. [1](#fig-one)`.
   - `pages`: figures move after the references, one per page, each as `Fig. 1. Caption` with its image; supplementary figures (Fig. S1, …) follow.
@@ -123,7 +125,9 @@ A top-level `common:` key is ignored by makedoc, so it can hold a YAML anchor sh
 - **LaTeX additions.** `header-includes` in a source file's YAML metadata is added to the preamble after makedoc's layout.
 - **Unicode.** Greek letters, relations, arrows and Unicode sub- and superscripts typed in body text are rendered through LaTeX fallbacks when the PDF font lacks them. If any character still has no glyph, the build fails and names it; nothing is dropped silently. Code spans use the monospace font and get no fallback.
 - **Images.** A 16-bit PNG with an alpha channel fails the PDF build, because xelatex would embed it fully transparent. Re-save it as 8-bit.
-- **Code and comments.** makedoc arranges the document after Pandoc has parsed it, so anything inside a code block, a code span or an HTML comment is never treated as a figure, heading or placeholder. Lint and the citation audit skip those regions too.
+- **Source boundaries.** Close comments, fences and divs within each file. The filter checks each file marker in sequence and refuses to replace an author or figure placeholder containing content.
+- **Metadata images.** Relative paths in YAML metadata use the shared directory of the Markdown sources. When those sources span several directories, use absolute paths for metadata images.
+- **Code and comments.** makedoc arranges the document after Pandoc parses it. Lint, review markup and the citation audit share a source scanner that skips comments and code, including indented code, quoted fences and multiline code spans.
 - **DOCX.** After Pandoc writes the DOCX, makedoc applies the profile's page size, margins, line spacing, line numbering and page numbers, sets headings to black, and fills in title and author metadata.
 - **Review markup** (off by default). `{++added++}`, `{--deleted--}`, `{~~old~>new~~}` and `{>>note<<}` on a single line render as bold bracketed traces. This is outbound only; Word comments, tracked changes and DOCX-to-Markdown reconciliation are outside makedoc. Review at the source with scrivmark (`docs/docx_review_boundary.md`).
 
@@ -134,16 +138,16 @@ A top-level `common:` key is ignored by makedoc, so it can hold a YAML anchor sh
 - an invalid config or a missing input file;
 - a `[REF]` placeholder;
 - a hand-typed author–year citation such as `(Smith 2020)`; use `[@smith2020]`;
-- a Markdown table row whose cell count differs from its header;
-- a cited key that is not in the bibliography.
+- a pipe-table header or row whose cell count differs from its separator;
+- a missing citation, a missing or duplicate CSL `id`, or a `citation-key` that differs from `id`.
 
 Bibliography entries nobody cites are counted but do not fail.
 
-`makedoc build` does not run these checks, so a draft with unfinished citations still builds. It reports Pandoc and LaTeX warnings (an undefined figure link, for example), and `--strict` makes them fail. A missing figure image fails the build; `makedoc check` does not look at image files.
+`makedoc build` permits unfinished citations in drafts. It always validates the bibliography and rejects excess table cells that Pandoc would discard, even outside `lint_sources`. It reports warnings such as an undefined PDF figure link, and `--strict` makes warnings fail. A missing local figure image fails the build. `makedoc check` does not open images.
 
 ## Reproducibility
 
-Each build writes `<output_stem>_build_manifest.json` beside the outputs: makedoc, Pandoc and xelatex versions, the manuscript repository's commit, the resolved profile, a SHA-256 for every input (including figure images) and output, and the warnings.
+Each successful build writes `<output_stem>_build_manifest.json` beside the outputs. It records tool versions, manuscript Git state, resolved settings, warnings and SHA-256 hashes for the config, sources, author data, bibliography, CSL, local images and requested outputs. PDF builds also include project-local dependencies found by XeLaTeX's recorder. System TeX files and remote resources are outside that inventory. Keep manifests private when submitting a blinded paper because they contain absolute paths.
 
 Pin makedoc by release tag, as in the `uvx` command above, or by commit hash for an immutable pin. TeX and Pandoc remain system dependencies; the manifest records which versions ran.
 

@@ -110,7 +110,7 @@ def test_author_block_markdown_lists_authors_affiliations_and_contact(tmp_path: 
 
     block = author_block_markdown(str(authors)).splitlines()
 
-    assert block[0] == "Ava K. Morgan*^1,2^, Theo J. Patel^2^"
+    assert block[0] == r"Ava K. Morgan\*^1,2^, Theo J. Patel^2^"
     assert "*Synthetic author metadata block*" in block
     assert "1. Department of Synthetic Ecology, Harborview University" in block
     assert "2. Centre for Reproducible Workflows, Southern Institute of Systems Science" in block

@@ -16,7 +16,7 @@ from .report import warn
 from .schema import (
     DEFAULT_MARGINS, LINE_NUMBERING_CHOICES, LINE_SPACING_CHOICES,
     MARGIN_PAPER_SIZE_CHOICES, MARGIN_UNIT_CHOICES,
-    PAGE_NUMBERING_CHOICES, PAGE_NUMBERING_DEFAULT,
+    PAGE_NUMBERING_CHOICES, PAGE_NUMBERING_DEFAULT, PAPER_TWIPS,
 )
 
 
@@ -40,7 +40,6 @@ STANDARD_NAMESPACES = {
 }
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 EMU_PER_TWIP = 635
-PAPER_TWIPS = {"a4": (11906, 16838), "letter": (12240, 15840)}
 INTERNAL_CUSTOM_PROPERTIES = {
     "bibliography", "csl", "citation-abbreviations", "resource-path",
     "reference-doc", "template", "include-in-header", "include-before-body",

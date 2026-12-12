@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +20,10 @@ from .schema import (
     MARGIN_UNIT_CHOICES,
     PAGE_NUMBERING_CHOICES,
     PAGE_NUMBERING_DEFAULT,
+    PAPER_CM,
+    PAPER_TWIPS,
 )
-import yaml
+from .yaml_load import load_yaml
 
 
 @dataclass(frozen=True)
@@ -122,10 +125,18 @@ class Profile:
 def load_config(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise ValueError(f"Config file not found: {path}")
-    with path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
+    data = load_yaml(path)
     if not isinstance(data, dict):
         raise ValueError("Config root must be a mapping.")
+    profiles = data.get("profiles")
+    if not isinstance(profiles, dict) or not profiles:
+        raise ValueError("Config must include a non-empty 'profiles' mapping.")
+    for name in profiles:
+        if not isinstance(name, str) or not name.strip() or name != name.strip():
+            raise ValueError(
+                f"Invalid profile name {name!r} in {path}. Use a non-empty string "
+                "without surrounding whitespace and quote numeric or boolean names."
+            )
     return data
 
 
@@ -286,23 +297,14 @@ def expect_positive_number(mapping: dict[str, Any], key: str, default: float, *,
     if isinstance(value, bool):
         raise ValueError(f"Profile key '{key}' must be a positive number.")
 
-    if isinstance(value, (int, float)):
+    if isinstance(value, str) and not value.strip() and not required:
+        return float(default)
+    try:
         number = float(value)
-    elif isinstance(value, str):
-        normalized = value.strip()
-        if not normalized:
-            if required:
-                raise ValueError(f"Profile key '{key}' must be a positive number.")
-            return float(default)
-        try:
-            number = float(normalized)
-        except ValueError as exc:
-            raise ValueError(f"Profile key '{key}' must be a positive number.") from exc
-    else:
-        raise ValueError(f"Profile key '{key}' must be a positive number.")
-
-    if number <= 0:
-        raise ValueError(f"Profile key '{key}' must be greater than 0.")
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"Profile key '{key}' must be a finite positive number.") from exc
+    if not isfinite(number) or number <= 0:
+        raise ValueError(f"Profile key '{key}' must be a finite positive number.")
     return number
 
 
@@ -322,10 +324,9 @@ def _select_profile(
     if not isinstance(profiles, dict) or not profiles:
         raise ValueError("Config must define a non-empty 'profiles' mapping.")
 
-    selected_name = profile_name or config.get("default_profile")
+    selected_name = profile_name if profile_name is not None else config.get("default_profile")
     if not isinstance(selected_name, str) or not selected_name.strip():
-        selected_name = next(iter(profiles.keys()))
-    selected_name = selected_name.strip()
+        raise ValueError("The selected profile name must be a non-empty string.")
 
     raw_profile = profiles.get(selected_name)
     if not isinstance(raw_profile, dict):
@@ -477,7 +478,9 @@ def _resolve_review_markup(raw_profile: dict[str, Any]) -> ReviewMarkup:
 
 
 def _resolve_fonts(raw_profile: dict[str, Any]) -> dict[str, str]:
-    fonts_raw = raw_profile.get("fonts") or {}
+    fonts_raw = raw_profile.get("fonts")
+    if fonts_raw is None:
+        return {}
     if not isinstance(fonts_raw, dict):
         raise ValueError("Profile key 'fonts' must be a mapping when present.")
     fonts: dict[str, str] = {}
@@ -521,6 +524,17 @@ def _resolve_margins(raw_profile: dict[str, Any]) -> Margins:
     if paper_size not in MARGIN_PAPER_SIZE_CHOICES:
         allowed = ", ".join(MARGIN_PAPER_SIZE_CHOICES)
         raise ValueError(f"Profile key 'margins.paper_size' must be one of: {allowed}.")
+    cm = 2.54 if unit == "in" else 1.0
+    twips = 1440 if unit == "in" else 1440 / 2.54
+    for axis, (first, second) in enumerate((("left", "right"), ("top", "bottom"))):
+        a, b = values[first], values[second]
+        if (a + b) * cm >= PAPER_CM[paper_size][axis] or (
+            round(a * twips) + round(b * twips) >= PAPER_TWIPS[paper_size][axis]
+        ):
+            raise ValueError(
+                f"The {first} and {second} margins ({a:g} and {b:g} {unit}) "
+                f"leave no text area on {paper_size} paper."
+            )
     return Margins(unit=unit, paper_size=paper_size, **values)
 
 

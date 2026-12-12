@@ -14,7 +14,12 @@ LINE_NUMBERING_CHOICES = ("continuous", "page", "section", "none")
 FIGURE_PLACEMENT_CHOICES = ("pages", "captions_page", "inline", "in_place")
 FIGURE_CAPTION_POSITION_CHOICES = ("top", "bottom")
 MARGIN_UNIT_CHOICES = ("cm", "in")
-MARGIN_PAPER_SIZE_CHOICES = ("a4", "letter")
+PAPER_CM = {"a4": (21.0, 29.7), "letter": (21.59, 27.94)}
+MARGIN_PAPER_SIZE_CHOICES = tuple(PAPER_CM)
+PAPER_TWIPS = {
+    size: (round(width * 1440 / 2.54), round(height * 1440 / 2.54))
+    for size, (width, height) in PAPER_CM.items()
+}
 
 DEFAULT_FIGURE_SETTINGS = {
     "placement": "pages",

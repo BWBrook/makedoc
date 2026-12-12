@@ -6,6 +6,20 @@ This is for an agent or person whose repository builds with makedoc v1, the Make
 
 Nothing forces the move. v1 is frozen at the tag `v1.0.0`; a repository pinned to it keeps building as long as a checkout of that tag exists. New features and fixes land only in v2.
 
+## Moving from 2.0.1 to the development checkout
+
+The command and output names are unchanged. Check existing inputs with `makedoc check --all` before moving a pin.
+
+| Previously accepted | Required correction |
+| --- | --- |
+| Two `manuscript_sources:` entries in one mapping | Combine them in one list. A single override of `<<: *common` is still fine. |
+| `corresponding: "false"` | Use `corresponding: false`. Review addresses in previous documents because the quoted string was truthy. |
+| Two records with `id: field`, or `id: field` and `citation-key: other` on one record | Give each record a unique string ID, update citations to that ID and remove or match the optional alias. |
+| Three table cells above `\|---\|---\|` | Use `\|---\|---\|---\|` and verify the reappearing column in both formats. |
+| Text inside an author or inline figure placeholder, or a comment or fence spanning source files | Move the text beside the empty div and close each block within its file. |
+| Two profiles writing `build/paper.pdf`, or a figure at that path | Give each profile a distinct stem or directory and keep source figures outside the destinations. |
+| A script reading freshly written final files despite a nonzero strict exit | Check the exit code first. With `--workdir review`, inspect rejected drafts in `review/out.pdf` and `review/out.docx` or the profile subdirectory. A failed batch leaves earlier final files in place. |
+
 ## What does not change
 
 - The profile YAML. Every v1 key keeps its name, values and meaning, except the two removed keys and the `output_dir: dist` case below.
@@ -106,8 +120,8 @@ Outputs that v1 wrote under the makedoc checkout's `dist/<name>/` stay there. No
 - **PDF images are converted to 300 dpi PNG for the DOCX**, because Word cannot display a PDF image. The PDF output still embeds the original.
 - **Review markup is expanded in figure captions** as well as in body text.
 - **DOCX layout follows the profile**: paper size, margins and page numbers, as well as line spacing and numbering. Title and author metadata are filled in.
-- **DOCX internals that scripts may match on have changed.** Image alt text (`descr`) is the caption, never the source path, and no local path is written anywhere in the file. Page breaks are `w:pageBreakBefore` on the paragraph that starts the page, not a paragraph of their own. Empty and image-only paragraphs carry `w:suppressLineNumbers`. XML namespace prefixes are the standard ones (`w:`), not `ns0:`. Run any DOCX post-processor you keep against a v2 file and check that it still does its work: one that matches the old shapes can pass while doing nothing.
-- **Blinded builds.** The PDF never carries author or title metadata, in any profile. The DOCX carries the authors only when the profile sets `author_metadata`. Neither format contains local paths or user names.
+- **DOCX internals have changed.** makedoc strips source paths from image descriptions. Page breaks use `w:pageBreakBefore` on the paragraph that starts the page. Empty and image-only paragraphs carry `w:suppressLineNumbers`. XML namespace prefixes use standard names such as `w:`. Test any DOCX post-processor against a v2 document.
+- **Blinded builds.** Source metadata, including `author` and `author-meta`, can identify authors in PDF and DOCX properties even when a profile omits `author_metadata`. Inspect both file properties and visible content before submitting. Keep manifests and work files separate.
 - **A standalone supplement** (a profile whose figures are all supplementary) no longer gets a "Supplementary Information" divider page.
 - **The manifest schema changed.** A script that reads it needs these edits:
 

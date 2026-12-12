@@ -1,7 +1,7 @@
 -- Arranges the parsed manuscript according to the build profile.
 --
 -- Input: the concatenated sources, where each file is preceded by a raw block of format
--- `makedoc-source` holding that file's directory, and a `makedoc` metadata map written by
+-- `makedoc-source` holding that file's ordinal and path, and a `makedoc` metadata map written by
 -- build.py (placement, caption_position, placeholder_id, references_new_page, author_block).
 --
 -- It resolves image paths, inserts the author block, moves figures to where the profile
@@ -110,7 +110,7 @@ local function resolve_image(image, source_dir)
   end
   if pandoc.path.is_relative(path) then
     if not source_dir then
-      return image
+      fail("Use an absolute path for this metadata image because the sources are in different directories: " .. src)
     end
     path = pandoc.path.join({ source_dir, path })
   end
@@ -124,19 +124,40 @@ local function resolve_image(image, source_dir)
   return image
 end
 
-local function resolve_images(blocks)
+local function resolve_images(blocks, source_count)
   local out = pandoc.List()
-  local source_dir = nil
+  local count, source, complete = 0, nil, false
+  local common_dir
+  local function missing_boundary()
+    fail("A source boundary was lost after " .. (source or "the start of the manuscript")
+      .. ". Check for an unclosed block, code fence or HTML comment in that file.")
+  end
   for _, block in ipairs(blocks) do
+    if complete then
+      missing_boundary()
+    end
     if block.t == "RawBlock" and block.format == "makedoc-source" then
-      source_dir = block.text
+      if block.text == "end" then
+        complete = true
+      else
+        local index, path = block.text:match("^(%d+) (.+)$")
+        if tonumber(index) ~= count + 1 then
+          missing_boundary()
+        end
+        count, source = count + 1, path
+        local dir = pandoc.path.directory(path)
+        if count == 1 then
+          common_dir = dir
+        elseif dir ~= common_dir then
+          common_dir = nil
+        end
+      end
     else
-      local dir = source_dir
+      local dir = source and pandoc.path.directory(source)
       out:insert(pandoc.walk_block(block, {
         RawBlock = function(raw)
           if raw.format == "makedoc-source" then
-            fail("A source file ends inside an unclosed block (such as a ':::' div or a list), which "
-              .. "swallowed the start of the next file, the one in " .. raw.text .. ". Close the block.")
+            missing_boundary()
           end
         end,
         Image = function(image)
@@ -145,10 +166,19 @@ local function resolve_images(blocks)
       }))
     end
   end
-  return out
+  if not complete or count ~= source_count then
+    missing_boundary()
+  end
+  return out, common_dir
 end
 
 -- Authors -----------------------------------------------------------------------------
+
+local function require_empty(block)
+  if #block.content > 0 then
+    fail('The "' .. block.identifier .. '" placeholder contains content. Move it outside the div before building.')
+  end
+end
 
 local function insert_authors(blocks, author_block)
   local addition = author_block:clone()
@@ -156,6 +186,7 @@ local function insert_authors(blocks, author_block)
 
   for index, block in ipairs(blocks) do
     if block.t == "Div" and block.identifier == "authors" then
+      require_empty(block)
       blocks:remove(index)
       for offset, item in ipairs(addition) do
         blocks:insert(index + offset - 1, item)
@@ -215,7 +246,7 @@ local function images_only(block)
   for _, inline in ipairs(block.content) do
     if inline.t == "Image" then
       images:insert(inline)
-    elseif inline.t ~= "SoftBreak" then
+    elseif inline.t ~= "SoftBreak" and inline.t ~= "LineBreak" then
       return nil
     end
   end
@@ -399,6 +430,7 @@ local function place_figures(blocks, figures, config)
     end
     for index, block in ipairs(blocks) do
       if block.t == "Div" and block.identifier == config.placeholder_id then
+        require_empty(block)
         blocks:remove(index)
         for offset, item in ipairs(inline_blocks) do
           blocks:insert(index + offset - 1, item)
@@ -502,7 +534,10 @@ function Pandoc(doc)
   local author_block = meta_blocks(map.author_block)
   doc.meta.makedoc = nil
 
-  local blocks = resolve_images(doc.blocks)
+  local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")))
+  local metadata = pandoc.Pandoc({}, doc.meta):walk({
+    Image = function(image) return resolve_image(image, common_dir) end,
+  })
   if author_block then
     blocks = insert_authors(blocks, author_block)
   end
@@ -510,5 +545,5 @@ function Pandoc(doc)
   blocks, figures = extract_figures(blocks)
   blocks = arrange_sections(blocks, config.references_new_page)
   blocks = place_figures(blocks, figures, config)
-  return pandoc.Pandoc(blocks, doc.meta)
+  return pandoc.Pandoc(blocks, metadata.meta)
 end

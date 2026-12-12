@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-FENCE_OPEN_RE = re.compile(r"^\s*(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+QUOTE_RE = re.compile(r"^(?: {0,3}>[ \t]?)*")
+FENCE_OPEN_RE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
+HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
+LIST_RE = re.compile(r"^ *(?:[-+*]|\d+[.)]) +")
+INLINE_RE = re.compile(r"<!--|(?<![\\`])`+")
 
 
 @dataclass(frozen=True)
@@ -17,101 +21,76 @@ class MarkdownLine:
     searchable: str
 
 
-def _mask_comments(text: str, in_comment: bool) -> tuple[str, bool]:
-    """Blank out HTML comment text in one line; return the result and the carried state."""
-    out: list[str] = []
-    cursor = 0
-    while cursor < len(text):
-        if in_comment:
-            end = text.find("-->", cursor)
-            if end == -1:
-                out.append(" " * (len(text) - cursor))
-                cursor = len(text)
-            else:
-                out.append(" " * (end + 3 - cursor))
-                cursor = end + 3
-                in_comment = False
+def _mask_inline(text: str, start: int, end: int, protected_until: int) -> tuple[str, int]:
+    """Blank code and comments in one line, retaining offsets across line breaks."""
+    cursor = max(start, protected_until)
+    out = [" " * (min(cursor, end) - start)]
+    while opener := INLINE_RE.search(text, cursor, end):
+        out.append(text[cursor:opener.start()])
+        if opener[0] == "<!--":
+            close = text.find("-->", opener.end())
+            protected_until = len(text) if close == -1 else close + 3
         else:
-            start = text.find("<!--", cursor)
-            if start == -1:
-                out.append(text[cursor:])
-                cursor = len(text)
-            else:
-                out.append(text[cursor:start])
-                cursor = start
-                in_comment = True
-    return "".join(out), in_comment
+            # A code span ends at the same length run, never across a blank line.
+            closing = re.compile(r"(?<!`)" + opener[0] + r"(?!`)|\n[ \t]*\n")
+            match = closing.search(text, opener.end())
+            if not match or match[0] != opener[0]:
+                out.append(opener[0])
+                cursor = opener.end()
+                continue
+            protected_until = match.end()
+        out.append(" " * (min(protected_until, end) - opener.start()))
+        cursor = protected_until
+    out.append(text[cursor:end])
+    return "".join(out), protected_until
 
 
 def scan_lines(lines: list[str]) -> list[tuple[bool, str]]:
     """Classify each line as (visible, searchable).
 
-    A line is not visible when it is inside a fenced block or lies wholly inside an HTML
-    comment. `searchable` is the line with inline code spans and comment text blanked out,
-    so that patterns are only matched against prose.
+    Code and comments are blanked out so matches in prose can index the original line.
     """
     scanned: list[tuple[bool, str]] = []
-    active_fence_char = ""
-    active_fence_len = 0
-    in_comment = False
+    lines = [line.rstrip("\n") for line in lines]
+    text = "\n".join(lines)
+    position = protected_until = quote_depth = list_indent = 0
+    fence = ""
+    block_start = True
+    for line in lines:
+        start, end = position, position + len(line)
+        position = end + 1
+        prefix = QUOTE_RE.match(line)[0]
+        body = line[len(prefix):].expandtabs(4)
+        depth = prefix.count(">")
+        if depth != quote_depth:
+            quote_depth, list_indent, block_start = depth, 0, True
 
-    for raw_line in lines:
-        text = raw_line.rstrip("\n")
-        stripped = text.strip()
-
-        if active_fence_char:
-            scanned.append((False, text))
-            if stripped.startswith(active_fence_char * active_fence_len):
-                if set(stripped) == {active_fence_char} and len(stripped) >= active_fence_len:
-                    active_fence_char = ""
-                    active_fence_len = 0
+        if fence:
+            stripped = body.strip()
+            if stripped.startswith(fence) and set(stripped) == {fence[0]}:
+                fence = ""
+                block_start = True
+            scanned.append((False, " " * len(line)))
             continue
-
-        if not in_comment:
-            match = FENCE_OPEN_RE.match(text)
-            if match:
-                fence = match.group("fence")
-                active_fence_char = fence[0]
-                active_fence_len = len(fence)
-                scanned.append((False, text))
+        if start >= protected_until and body.strip():
+            indent = len(body) - len(body.lstrip())
+            if indent < list_indent:
+                list_indent = 0
+            if block_start and indent >= list_indent + 4:
+                scanned.append((False, " " * len(line)))
                 continue
-
-        searchable, in_comment = _mask_comments(strip_inline_code_spans(text), in_comment)
-        scanned.append((not stripped or bool(searchable.strip()), searchable))
+            if marker := LIST_RE.match(body):
+                list_indent = marker.end()
+                body = body[list_indent:]
+            if opener := FENCE_OPEN_RE.match(body):
+                fence = opener[1]
+                scanned.append((False, " " * len(line)))
+                continue
+        block_start = not body.strip() or bool(HEADING_RE.match(body))
+        searchable, protected_until = _mask_inline(text, start, end, protected_until)
+        scanned.append((not line.strip() or bool(searchable.strip()), searchable))
 
     return scanned
-
-
-def visible_line_flags(lines: list[str]) -> list[bool]:
-    return [visible for visible, _ in scan_lines(lines)]
-
-
-def strip_inline_code_spans(text: str) -> str:
-    """Replace inline code spans with spaces so literal examples are not linted."""
-    out: list[str] = []
-    cursor = 0
-    length = len(text)
-
-    while cursor < length:
-        if text[cursor] != "`":
-            out.append(text[cursor])
-            cursor += 1
-            continue
-
-        fence_len = 1
-        while cursor + fence_len < length and text[cursor + fence_len] == "`":
-            fence_len += 1
-
-        closing = text.find("`" * fence_len, cursor + fence_len)
-        if closing == -1:
-            out.append(text[cursor])
-            cursor += 1
-            continue
-
-        out.append(" " * (closing + fence_len - cursor))
-        cursor = closing + fence_len
-
-    return "".join(out)
 
 
 def _iter_visible_lines(lines: list[str]) -> list[MarkdownLine]:

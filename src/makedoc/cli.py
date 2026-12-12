@@ -13,8 +13,10 @@ from types import SimpleNamespace
 import yaml
 
 from . import __version__, csl
-from .build import FORMATS, PDF_ENGINE, BuildError, build_profile
+from .build import FORMATS, PDF_ENGINE, BuildError, build_profiles
 from .lint import lint_sources
+from .manifest import InputFile, profile_inputs
+from .outputs import check_destinations, destinations
 from .profile import Profile, load_config, load_profile, profile_names
 from .refs import audit_references
 from .validate import validate_config
@@ -124,32 +126,22 @@ def _config_problems(args: argparse.Namespace) -> list[str]:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
+    config = InputFile.capture(Path(args.config).resolve())
     problems = _config_problems(args)
     if problems:
         for problem in problems:
             print(f"config: {problem}", file=sys.stderr)
         return 1
-    config_path, profiles = _selected_profiles(args)
+    _, profiles = _selected_profiles(args)
     formats = tuple(fmt for fmt in FORMATS if getattr(args, fmt)) or FORMATS
-    status = 0
-    for profile in profiles:
-        workdir = None
-        if args.workdir:
-            workdir = Path(args.workdir) / profile.name if len(profiles) > 1 else Path(args.workdir)
-        try:
-            result = build_profile(profile, config_path, formats, workdir)
-        except BuildError as exc:
-            print(f"error [{profile.name}]: {exc}", file=sys.stderr)
-            status = 1
-            continue
+    workdir = Path(args.workdir) if args.workdir else None
+    for result in build_profiles(profiles, config, formats, workdir, strict=args.strict):
+        profile = result.profile
         for warning in result.warnings:
             print(f"warning [{profile.name}]: {warning}", file=sys.stderr)
         for output in result.outputs:
             print(f"[{profile.name}] wrote {output}")
-        if args.strict and result.warnings:
-            print(f"error [{profile.name}]: {len(result.warnings)} warning(s) with --strict", file=sys.stderr)
-            status = 1
-    return status
+    return 0
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -159,7 +151,9 @@ def cmd_check(args: argparse.Namespace) -> int:
             print(f"config: {problem}", file=sys.stderr)
         return 1
 
-    _, profiles = _selected_profiles(args)
+    path, profiles = _selected_profiles(args)
+    check_destinations([path, *(p for profile in profiles for p in profile_inputs(profile))],
+                       destinations(profiles, FORMATS))
     failed = False
     for profile in profiles:
         errors = lint_sources([Path(item) for item in profile.lint_sources])
@@ -282,6 +276,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.func(args)
-    except (ValueError, yaml.YAMLError) as exc:
+    except (BuildError, OSError, ValueError, yaml.YAMLError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

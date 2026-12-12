@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Build and source integrity
+
+- Stage all selected profiles before replacing final files. Reject collisions with build inputs, work files or other selected outputs. On a strict warning or failed render, keep previous outputs and manifests intact. Restore previous files on a replacement error.
+- Check input identity before installation and record hashes from the build, including manuscript files found by the TeX recorder. Retained work directories no longer seed the next build.
+- Reject duplicate explicit YAML keys, ambiguous CSL IDs, quoted author flags, invalid profile names, non-file inputs and impossible margins. Keep YAML merge overrides and render multiple corresponding-author stars literally.
+- Detect excess pipe-table cells before parsing. Lint also checks short rows against the separator. Improve Unicode citekeys and share code and comment handling across lint, citation checks and review markup.
+- Check every source boundary, protect occupied placeholders and preserve captions across Markdown hard breaks. Correct the previous anonymity guidance. See [migration notes](MIGRATING.md).
+
 ## 2.0.1 (2026-11-20)
 
 ### Fixed

@@ -7,6 +7,7 @@ import importlib.metadata
 import json
 import subprocess
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -23,14 +24,38 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def file_record(path: Path) -> dict[str, Any]:
-    exists = path.is_file()
+def file_record(path: Path, *, destination: Path | None = None) -> dict[str, Any]:
+    if not path.is_file():
+        raise ValueError(f"Expected a file: {path}")
     return {
-        "path": str(path),
-        "exists": exists,
-        "size_bytes": path.stat().st_size if exists else None,
-        "sha256": sha256_file(path) if exists else None,
+        "path": str(destination or path),
+        "exists": True,
+        "size_bytes": path.stat().st_size,
+        "sha256": sha256_file(path),
     }
+
+
+@dataclass(frozen=True)
+class InputFile:
+    path: Path
+    record: dict[str, Any]
+    changed_ns: int
+
+    @classmethod
+    def capture(cls, path: Path) -> InputFile:
+        changed = path.stat().st_ctime_ns
+        return cls(path, file_record(path), changed)
+
+    def verify(self) -> None:
+        if (not self.path.is_file() or self.path.stat().st_ctime_ns != self.changed_ns
+                or sha256_file(self.path) != self.record["sha256"]):
+            raise ValueError(f"Input changed during build: {self.path}. Rebuild from the saved sources.")
+
+
+def profile_inputs(profile: Profile) -> list[Path]:
+    return [Path(value) for value in (
+        *profile.manuscript_sources, profile.author_metadata, profile.bibliography, profile.csl
+    ) if value]
 
 
 def _first_line(command: list[str], cwd: Path | None = None) -> str:
@@ -74,10 +99,12 @@ def manuscript_git(config_path: Path) -> dict[str, Any] | None:
     top = _first_line(["git", "rev-parse", "--show-toplevel"], cwd=repo)
     if not sha or not top:
         return None
-    status = subprocess.run(["git", "status", "--porcelain", "-z", "--untracked-files=all"],
-                            check=False, capture_output=True, text=True, cwd=repo).stdout
+    proc = subprocess.run(["git", "status", "--porcelain", "-z", "--untracked-files=all"],
+                          check=False, capture_output=True, text=True, cwd=repo)
+    if proc.returncode:
+        raise ValueError(f"Could not determine manuscript Git status: {proc.stderr.strip()}")
     products = _build_products(config_path)
-    entries = iter(status.split("\0"))
+    entries = iter(proc.stdout.split("\0"))
     dirty = False
     for entry in entries:
         if not entry:
@@ -94,29 +121,26 @@ def manifest_path(profile: Profile) -> Path:
 
 
 def write_manifest(
-    profile: Profile, config_path: Path, outputs: list[Path], warnings: list[str], images: list[Path]
-) -> Path:
-    inputs = [config_path.resolve(), *(Path(item) for item in profile.manuscript_sources)]
-    inputs.extend(images)
-    for optional in (profile.author_metadata, profile.bibliography, profile.csl):
-        if optional:
-            inputs.append(Path(optional))
-
+    target: Path,
+    profile: Profile,
+    git: dict[str, Any] | None,
+    inputs: list[InputFile],
+    outputs: dict[Path, Path],
+    warnings: list[str],
+) -> None:
     manifest = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "makedoc_version": __version__,
         "makedoc_commit": _installed_commit(),
-        "manuscript_git": manuscript_git(config_path),
+        "manuscript_git": git,
         "tool_versions": {
             "pandoc": _first_line(["pandoc", "--version"]),
             "xelatex": _first_line(["xelatex", "--version"]),
             "python": sys.version.split()[0],
         },
         "profile": profile.to_dict(),
-        "inputs": [file_record(path) for path in inputs],
-        "outputs": [file_record(path) for path in outputs],
+        "inputs": [item.record for item in inputs],
+        "outputs": [file_record(staged, destination=dest) for dest, staged in outputs.items()],
         "warnings": warnings,
     }
-    target = manifest_path(profile)
     target.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    return target
