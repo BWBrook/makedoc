@@ -14,6 +14,7 @@ from support import docx_stats, manuscript, needs_pdf, needs_poppler, pdf_text, 
 @needs_poppler
 @pytest.mark.parametrize("markdown,title,visible", [
     ("# Rain in Zürich\n\n## Abstract", "Rain in Zürich", "Rain in Zürich"),
+    ("# CO₂ and α at 20% coverage\n\n## Methods", "CO₂ and α at 20% coverage", "coverage"),
     ("# Étude of $x^2$ & light\n\n## Abstract", "Étude of x² & light", "Étude of"),
     ("# Rain\n\n## The gauges {.subtitle}", "Rain — The gauges", "The gauges"),
     ("---\ntitle: Rainfall\nsubtitle: Across valleys\n---\n\n## Abstract",

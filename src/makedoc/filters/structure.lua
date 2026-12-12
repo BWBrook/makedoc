@@ -739,7 +739,7 @@ function Pandoc(doc)
   if setting(map, "inspect", false) then inventory.sources = pandoc.List() end
   local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")), inventory.sources)
   inventory.title = file_title(doc.meta, blocks)
-  if inventory.title ~= "" then doc.meta["title-meta"] = pandoc.MetaInlines(words(inventory.title)) end
+  if inventory.title ~= "" then doc.meta["title-meta"] = pandoc.MetaString(inventory.title) end
   -- An independent snapshot before any layout edits. Python reduces this to observations
   -- and discards the tree before either writer sees the document.
   local before = inventory.sources and pandoc.MetaBlocks(blocks:clone())
