@@ -42,6 +42,8 @@ makedoc check      # config, lint and citation audit; no build
 makedoc build      # writes build/manuscript.pdf, .docx and a build manifest
 ```
 
+The starter shares text between `main` and `blind`. `review` delivers the blind DOCX, `editor` the authored PDF. Keep `build/`, `proofs/` and `handoff/` private. `init` creates Git exclusions when there is no existing `.gitignore`.
+
 File names are conventions. makedoc reads whatever the profile lists.
 
 ## 3. File contracts

@@ -12,6 +12,7 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 
 | Previously accepted | Required correction |
 | --- | --- |
+| `makedoc init` with a symlink as the destination or a template subfolder | Run `makedoc init` from the real destination directory. Use ordinary subfolders for `text/`, `settings/` and `references/`. |
 | `[Table 2](#tbl-sites)` pointing to the first explicitly numbered table | Update it to `[](#tbl-sites){.xref}` or `[Table 1](#tbl-sites)`. A stale numeric link fails a strict build. |
 | An incidental `delivery` attribute on an inline image | Rename a custom attribute to `data-note` or move `delivery="sites.tif"` to a top-level manuscript figure intended for separate delivery. |
 | `verify --anonymous` with `imports: {supplement: authored_si}` and identifying author metadata | Use `imports: {supplement: blind_si}` and set `author_metadata: ""` in that supplement. Remove visible edits and contact details in both sources before anonymous verification. |

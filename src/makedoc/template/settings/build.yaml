@@ -1,29 +1,50 @@
-# makedoc build profiles. Paths are relative to this file.
-# Build:  makedoc build -c settings/build.yaml        (add -p NAME or --all)
-# Check:  makedoc check -c settings/build.yaml
+# Paths are relative to this file. Run makedoc from the project root.
+# makedoc check --all --resolved
+# makedoc verify --packet review --proof proofs/r1
+# Read proofs/r1/index.html, then choose which revision to export.
+# makedoc pack review --from proofs/r1 --out handoff/r1
 default_profile: main
 
 profiles:
-  main:
-    description: Review layout with line numbers; figures on separate pages after the references.
+  main: &article
+    description: Article with author details
     manuscript_sources:
       - ../text/main.md
       - ../text/figures.md
     author_metadata: ../authors.yaml
     bibliography: ../references/refs.yaml
-    # csl: ../csl/journal.csl        # fetch one with: makedoc csl fetch "Journal Name"
+    # csl: ../csl/journal.csl
     output_dir: ../build
     output_stem: manuscript
-    page_numbers: lower_right        # lower_right | none
-    line_spacing: 1.5                # single | 1.1 | 1.25 | 1.5 | 2
-    line_numbering: continuous       # continuous | page | section | none
+    page_numbers: lower_right
+    line_spacing: 1.5
+    line_numbering: continuous
+    references_new_page: false
     figures:
-      placement: pages               # pages | captions_page | inline | in_place
-      caption_position: top          # top | bottom
+      placement: pages
+      caption_position: top
     margins:
-      unit: cm                       # cm | in
-      paper_size: a4                 # a4 | letter
+      unit: cm
+      paper_size: a4
       top: 2.0
       right: 2.5
       bottom: 2.0
       left: 2.5
+    # limits: {max_abstract_words: 250, require_figure_alt: true}
+
+  blind:
+    <<: *article
+    description: Same text without the author block
+    author_metadata: ""
+    output_stem: review
+    figures: {placement: in_place}
+
+packets:
+  review:
+    anonymous: true
+    files:
+      - {profile: blind, format: docx, as: manuscript.docx}
+  editor:
+    anonymous: false
+    files:
+      - {profile: main, format: pdf, as: article.pdf}

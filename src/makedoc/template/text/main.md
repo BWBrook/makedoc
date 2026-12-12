@@ -1,30 +1,31 @@
 # Manuscript title
 
-<div id="authors"></div>
-
 ## Abstract
 
-One paragraph. Cite with Pandoc keys, in brackets [@example2020] or in the sentence, as
-@example2020 showed.
+State the question, the main result and its uncertainty.
 
 ## Introduction
 
-Write here.
+Introduce the study. Cite the example work in brackets [@example2020] or in the
+sentence, as @example2020 showed.
 
 ## Methods
 
-Inline math is $E = mc^2$. Greek letters and symbols such as α, ≤ and CO₂ can be typed directly.
-
-| Variable | Value |
-|----------|-------|
-| n        | 42    |
+Describe how the data were collected. Write inline maths as $E = mc^2$.
+You can type α, ≤ and CO₂ directly.
 
 ## Results
 
-Once `figures.md` defines a figure, link to it by id: `Fig. [1](#fig-example)`.
+This example uses [42]{.C01 .V001} observations.
+
+| Variable | Value |
+|----------|------:|
+| n        | [42]{.C01 .V001} |
+
+<!-- To link a figure, add it in figures.md and cite it here with [](#fig-sites){.xref}. -->
 
 ## Discussion
 
-Write here.
+Explain what the evidence supports and where the limits lie.
 
 ## References

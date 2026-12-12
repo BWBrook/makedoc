@@ -39,12 +39,14 @@ makedoc build                 # writes build/manuscript.pdf and build/manuscript
 `makedoc init` writes:
 
 ```text
-settings/build.yaml     build profiles
+settings/build.yaml     main and blind profiles, review and editor packets
 text/main.md            the manuscript
 text/figures.md         one figure per line
 authors.yaml            authors and affiliations
 references/refs.yaml    bibliography (CSL YAML)
 ```
+
+Both profiles use the same text. `makedoc verify --packet review --proof proofs/r1` checks the blind copy. Read `proofs/r1/index.html` privately. Then `makedoc pack review --from proofs/r1 --out handoff/r1` exports just `manuscript.docx`. The editor packet selects the authored PDF. New projects ignore `build/`, `proofs/` and `handoff/` in Git. If a `.gitignore` already exists, add the exclusions yourself.
 
 ## Commands
 

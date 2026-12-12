@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -333,8 +334,16 @@ def cmd_init(args: argparse.Namespace) -> int:
     template = resources.files("makedoc") / "template"
     written = []
     with resources.as_file(template) as source_root:
-        files = [path for path in sorted(source_root.rglob("*")) if path.is_file()]
-        clashes = [path for path in files if (target / path.relative_to(source_root)).exists()]
+        files = [path for path in sorted(source_root.rglob("*")) if path.is_file() and not path.name.startswith(".")]
+        clashes = []
+        for path in files:
+            relative = path.relative_to(source_root)
+            candidate = target / relative
+            folders = (target / part for part in reversed(relative.parents))
+            if any(folder.is_symlink() or (folder.exists() and not folder.is_dir()) for folder in folders):
+                clashes.append(path)
+            elif candidate.exists() or candidate.is_symlink():
+                clashes.append(path)
         if clashes:
             names = ", ".join(str(path.relative_to(source_root)) for path in clashes)
             print(f"error: refusing to overwrite existing files in {target}: {names}", file=sys.stderr)
@@ -342,11 +351,23 @@ def cmd_init(args: argparse.Namespace) -> int:
         for path in files:
             destination = target / path.relative_to(source_root)
             destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, destination)
+            with path.open("rb") as src, destination.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
             written.append(destination)
+    ignore = target / ".gitignore"
+    if not ignore.exists() and not ignore.is_symlink():
+        with ignore.open("x", encoding="utf-8") as handle:
+            handle.write("# Private makedoc output\n/build/\n/proofs/\n/handoff/\n")
+        written.append(ignore)
+    else:
+        print("Kept the existing .gitignore. Keep build/, proofs/ and handoff/ private.")
     for path in written:
         print(f"wrote {path}")
-    print(f"Next: makedoc build -c {target / DEFAULT_CONFIG}")
+    if target != Path("."):
+        print(f"cd {shlex.quote(str(target))}")
+    print("makedoc check --all --resolved")
+    print("makedoc verify --packet review --proof proofs/r1")
+    print("Open proofs/r1/index.html to read the copies and check the delivery list.")
     return 0
 
 

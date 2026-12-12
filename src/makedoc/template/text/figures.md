@@ -1,6 +1,6 @@
 <!--
-One figure per line: caption, image path relative to this file, then an id and width.
-An id ending in -s1, -s2, ... marks a supplementary figure (Fig. S1, Fig. S2, ...).
+Add a figure outside this comment. Give it a stable ID, a caption and an image
+description. The path starts at this file. A suffix such as -s1 marks Fig. S1.
 
-![Caption for the first figure.](../figures/fig1.png){#fig-example width=90%}
+![Locations of the survey sites.](../figures/sites.png){#fig-sites width=90% fig-alt="Twelve stations along the river."}
 -->

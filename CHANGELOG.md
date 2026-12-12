@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Start new projects with an authored and a blind profile, working reviewer and editor packets, and private output folders in a new `.gitignore`. Refuse to initialise through linked destinations.
+
 - Block packets missing the target of a cross-document reference. Link each referenced file from the private proof.
 
 - Place and number separate legends and explicitly numbered tables by first mention with `legends_at_call` and `tables.placement: at_call`. Warn about stale numeric links to numbered tables.
