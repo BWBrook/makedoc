@@ -18,7 +18,7 @@ The small PNGs were generated from the included SVGs using `rsvg-convert -w 1980
 
 ## Separate artwork
 
-Use `uv run makedoc verify -c testbed/settings/destinations.yaml --packet production --proof testbed/build/reading/art`. Check the local gallery against the two original PNGs and the two TIFFs in `art/`. Packing this proof must deliver `article.docx`, `Fig1.tif` (rainfall) and `Fig2.tif` (gauge coverage). The tables remain editable.
+Use `uv run makedoc verify -c testbed/settings/destinations.yaml --packet production --proof testbed/build/reading/art`. Check the local gallery against the two original PNGs and the two TIFFs in `art/`. Packing this proof must deliver `article.docx`, `Fig1.tif` (rainfall) and `Fig2.tif` (gauge coverage). The tables remain editable. Expect one Figure legends page after the bibliography and zero drawings in the Word article. Switch to `--packet review` with a new proof directory to print both figures beside their legends. This distinction follows the approach illustrated by the [Nature formatting guide](https://www.nature.com/nature/for-authors/formatting-guide), checked 12 December 2026.
 
 These TIFFs are explicit alternate exports of the supplied synthetic artwork. To reproduce each one from this directory run `magick rain.png -alpha off -strip -units PixelsPerInch -density 360 -compress LZW art/rain.tif` and similarly for `coverage.png`. No ImageMagick installation is required to build the paper.
 

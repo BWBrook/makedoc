@@ -15,6 +15,7 @@ from .schema import (
     FIGURE_CAPTION_POSITION_CHOICES,
     FIGURE_PLACEMENT_CHOICES,
     FONT_KEYS,
+    LEGENDS_ONLY,
     LINE_NUMBERING_CHOICES,
     LINE_SPACING_CHOICES,
     MARGIN_PAPER_SIZE_CHOICES,
@@ -52,6 +53,10 @@ class Figures:
     placement: str
     caption_position: str
     placeholder_id: str
+
+    @property
+    def legends_only(self) -> bool:
+        return self.placement in LEGENDS_ONLY
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -617,6 +622,13 @@ def resolve_profile(
     ) = _resolve_layout_settings(raw_profile)
 
     figures = _resolve_figures(raw_profile)
+    if figures.legends_only:
+        from .packet import packets
+
+        choices = [p for p in packets(config).values() if selected_name in p.profiles]
+        if not choices or any(selected_name not in p.figures_from for p in choices):
+            raise ValueError(f"Legends-only profile {selected_name!r} needs a packet and must be listed "
+                             "in figures_from for every packet using it.")
 
     review_markup = _resolve_review_markup(raw_profile)
 

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .report import Problem
+from .schema import LEGENDS_ONLY
 
 CLAIM = re.compile(r"[CV]\d+$")
 GAP = "\ufffc"  # A writer-specific inline (citation, note marker, maths or raw content).
@@ -195,7 +196,9 @@ class Inventory:
                 item["action"] = "printed"
                 if item["kind"] == "image" and (item["path"], item["id"]) in figures:
                     item["arranged"] = True
-                    if data["placement"] != "in_place":
+                    if data["placement"] in LEGENDS_ONLY:
+                        item["action"] = "external"
+                    elif data["placement"] != "in_place":
                         item["action"] = "moved"
                 if item["kind"] == "raw":
                     item["action"] = "format-specific"
@@ -245,16 +248,27 @@ class Inventory:
             for item in items:
                 kind = item["kind"]
                 if kind == "image":
+                    if item.get("action") == "external":
+                        continue
                     yield kind, json.dumps([item["path"], item["alt"]], ensure_ascii=False)
                 elif kind == "link":
                     yield kind, item["target"]
                 elif kind in ("citation", "heading", "math", "code", "note", "table", "paragraph"):
                     yield kind, item.get("unlabelled", item["text"])
 
-        missing = Counter(tokens(self.items)) - Counter(tokens(self.planned))
+        expected, actual = Counter(tokens(self.items)), Counter(tokens(self.planned))
+        missing = expected - actual
         if missing:
             kind, value = next(iter(missing))
             raise Problem("ARRANGEMENT_LOSS", f"Missing {kind} after arrangement: {value[:100]}")
+        external = [item for item in self.items if item.get("action") == "external"]
+        if external:
+            if any(k == "image" for k, _ in actual - expected):
+                raise Problem("ARRANGEMENT_LOSS", "Unexpected embedded image in the legends-only document.")
+            for item in external:
+                matches = [p for p in self.planned if p["kind"] == "paragraph" and p["id"] == item["id"]]
+                if len(matches) != 1 or not matches[0]["unlabelled"].endswith(item["unlabelled"]):
+                    raise Problem("ARRANGEMENT_LOSS", f"Missing or repeated legend for #{item['id']}.")
         # The image alt alone cannot satisfy a visible caption.
         visible = [item["unlabelled"] for item in self.planned if item["kind"] == "paragraph"]
         captions = Counter(item["unlabelled"] for item in self.items if item.get("arranged") and item["unlabelled"])

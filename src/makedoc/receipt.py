@@ -13,6 +13,7 @@ from pathlib import Path
 from .manifest import sha256_file
 from .packet import delivery
 from .report import Problem
+from .schema import LEGENDS_ONLY
 
 SCHEMA = 1
 MEMBER = re.compile(r"files/[0-9]+-[A-Za-z0-9_-]+\.(?:pdf|docx|png|jpe?g|tiff?|eps)")
@@ -107,6 +108,10 @@ def _validate_checks(receipt: dict, details: dict) -> None:
             expected = doc["measurements"].get("delivery", [])
             if len(art) != len(expected):
                 raise ValueError
+            if doc["settings"]["figures"]["placement"] in LEGENDS_ONLY:
+                figures = {k for k, label in doc["labels"].items() if label["kind"] == "figure"}
+                if not art or {f["id"] for f in art} != figures:
+                    raise ValueError
             for member, info in zip(art, expected, strict=True):
                 if (any(member[k] != v for k, v in info.items()) or member["sha256"] not in hashes
                         or doc["labels"][member["id"]]["number"] != member["number"]):

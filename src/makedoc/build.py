@@ -476,7 +476,20 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
         })
         for warning in warnings:
             report.add(_structure_finding(warning, profile))
-    for path in images:
+    # Even when a figure is delivered separately, its manuscript illustration
+    # remains a checked input and supplies the left-hand image in the proof.
+    image_inputs = images.keys()
+    if profile.figures.legends_only:
+        previews = []
+        for figure in inventory.figures:
+            preview = Path(figure["path"])
+            if not preview.is_absolute():
+                raise Problem("ARTWORK_MISSING", f"Use a local illustration for #{figure['id']}.")
+            previews.append(preview)
+        image_inputs = dict.fromkeys([*images, *previews]).keys()
+        if preflight:
+            report.measurements[profile.name]["local_images"] = len(image_inputs)
+    for path in image_inputs:
         try:
             if not path.is_file():
                 raise ValueError(f"Image file not found: {path}")
@@ -496,7 +509,7 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
             finding = diagnostic(message, "resolve", profile.name)
             finding.source = str(path)
             report.add(finding)
-    artwork = assets(inventory, batch, anonymous) if supply else []
+    artwork = assets(inventory, batch, anonymous) if supply or profile.figures.legends_only else []
     if artwork:
         inputs.extend(a.file for a in artwork if a.file not in inputs)
         report.measurements.setdefault(profile.name, {})["delivery"] = [a.observation() for a in artwork]

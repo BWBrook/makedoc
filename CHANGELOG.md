@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `figures.placement: legends_end`. Require complete production artwork and a declared packet for any legends-only profile, including previews.
+
 - Bind explicit `delivery` artwork to figure IDs and computed filenames. `figures_from` adds checked originals to packets. Compare manuscript graphics and proposed deliveries side by side.
 
 - Export a named packet from one intact proof with `makedoc pack NAME --from DIR --out NEW_DIR`. Check delivery names, roles, hashes and proof integrity before and after installation.

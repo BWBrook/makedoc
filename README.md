@@ -317,6 +317,8 @@ For each listed profile, provide one numbered figure with a unique ID per delive
 
 Makedoc checks single-image TIFF, JPEG and PNG, single-page PDF, or an EPS header with an explicit numeric bounding box. EPS content needs a separate reader. The blind check withholds clearance for separate PDF or EPS artwork. Use a raster with inspectable metadata for anonymous delivery. See the [synthetic production example](testbed/study/README.md).
 
+Use `figures: {placement: legends_end}` when the article should contain a page of legends after the references and the artwork will be sent separately. Use a unique ID and visible caption on every top-level figure. Declare one or more packets using this profile and list it in each packet's `figures_from`. Even a plain proof keeps the originals and proposed names, but only a named packet can be exported. For a document that should also print the figures use `captions_page`.
+
 ## Development
 
 ```bash

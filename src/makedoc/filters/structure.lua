@@ -343,6 +343,7 @@ end
 local function caption_para(figure, with_text, position)
   local label = pandoc.Strong(words(figure.label))
   local style = position == "bottom" and "MakedocCaptionBottom" or "MakedocCaptionTop"
+  if position == "legend" then style = "MakedocLegend" end
   local attr = pandoc.Attr(figure.id, {}, { ["custom-style"] = style })
   local line = pandoc.List({ pandoc.Span({ label }, attr) })
   if with_text and #figure.caption > 0 then
@@ -350,6 +351,13 @@ local function caption_para(figure, with_text, position)
     line:extend(figure.caption)
   end
   return pandoc.Para(line)
+end
+
+local function legend(figure)
+  if figure.id == "" or stringify(figure.caption):match("^%s*$") then
+    fail("Each separate figure needs a unique #id and a visible legend.")
+  end
+  return caption_para(figure, true, "legend")
 end
 
 local function image_para(figure)
@@ -453,6 +461,20 @@ local function place_figures(blocks, figures, config)
     blocks:extend(end_pages(mains, supplements, function(figure)
       return rendered(figure, "top", false)
     end))
+    return blocks
+  end
+
+  if config.placement == "legends_end" then
+    for _, block in ipairs(blocks) do
+      if block.identifier == "figure-legends" then
+        fail("Remove the #figure-legends placeholder. legends_end adds that heading.")
+      end
+    end
+    append_break(blocks)
+    blocks:insert(pandoc.Header(2, words("Figure legends"), pandoc.Attr("figure-legends")))
+    for _, figure in ipairs(ordered) do
+      blocks:insert(legend(figure))
+    end
     return blocks
   end
 

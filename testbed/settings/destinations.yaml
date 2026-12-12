@@ -15,7 +15,7 @@ profiles:
   production:
     <<: *article
     output_stem: production
-    figures: {placement: in_place}
+    figures: {placement: legends_end}
 packets:
   review:
     anonymous: true

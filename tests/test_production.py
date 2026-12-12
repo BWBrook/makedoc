@@ -14,7 +14,7 @@ from makedoc import build
 from makedoc.cli import main
 from makedoc.packet import delivery
 from makedoc.receipt import load_snapshot
-from support import TESTBED, needs_pandoc, needs_pdf
+from support import TESTBED, docx_stats, needs_pandoc, needs_pdf, needs_poppler, pdf_text, squash
 from test_proof import assert_links
 
 
@@ -162,3 +162,39 @@ def test_anonymous_raster_delivery_and_revision_of_only_the_supplied_file(tmp_pa
     assert change["summary"] == "Production file changed · #fig-gauges"
     assert change["before"] == change["after"] == "Fig2.tif"
     assert_links(b)
+
+
+@needs_pdf
+@needs_poppler
+def test_legends_at_end_with_originals_even_for_private_preview(tmp_path):
+    config, _ = arrangements(tmp_path)
+    target = tmp_path / "preview"
+    assert main(["verify", "-c", str(config), "-p", "production", "--proof", str(target)]) == 0
+    receipt = load_snapshot(target).receipt
+    assert delivery(receipt) == []
+    files = {f["filename"]: target / f["path"] for f in receipt["files"]}
+    assert set(files) == {"production.pdf", "production.docx", "Fig1.tif", "Fig2.tif"}
+    word, tables, drawings = docx_stats(files["production.docx"])
+    assert (tables, drawings) == (2, 0)
+    for body in (squash(word), squash(pdf_text(files["production.pdf"]))):
+        order = ["regional totals appear in Fig. 2", "References", "Synthetic Workflow", "Figure legends",
+                 "Fig. 1. The northern catchment", "Fig. 2. Two more gauges"]
+        positions = [body.index(s) for s in order]
+        assert positions == sorted(positions)
+        assert all(body.count(s) == 1 for s in order)
+    assert main(["pack", "production", "--from", str(target), "--out", str(tmp_path / "bad")]) == 1
+
+
+@pytest.mark.parametrize("bad", ["absent", "omitted", "second"])
+def test_legends_only_requires_matching_packet_declaration(tmp_path, capsys, bad):
+    config, _ = arrangements(tmp_path)
+    data = yaml.safe_load(config.read_text())
+    if bad == "absent":
+        data.pop("packets")
+    elif bad == "omitted":
+        del data["packets"]["production"]["figures_from"]
+    else:
+        data["packets"]["other"] = {"anonymous": False, "files": data["packets"]["production"]["files"]}
+    config.write_text(yaml.safe_dump(data))
+    assert main(["check", "-c", str(config), "-p", "production"]) == 1
+    assert "figures_from" in capsys.readouterr().err
