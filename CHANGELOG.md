@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check actual Word paragraphs, headings, notes, captions, native table cells, maths and title properties during verification. Stop before publication on a contradicted passage.
+
 - Verify local link destinations against the planned identifiers, Word bookmarks and TeX label map. Reject links swapped between otherwise valid targets.
 
 - Fingerprint selected CSL records, style and local parents in resolved checks and verification. Honour `nocite` selections and flag shared DOI values for inspection.

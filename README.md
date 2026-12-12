@@ -233,6 +233,10 @@ Resolved checks and verification record the selected CSL records by key and SHA-
 
 `verify` checks local Word links against the bookmarks in the finished package and compares PDF annotations with TeX’s final label map. A link to the wrong numbered object fails. Wrapped or reordered annotations can be ambiguous. The manifest lists the evidence under `verification.observations` and summarises it under `measurements.coverage`. A page number for a confirmed PDF link points to the destination.
 
+### Reading the Word checks
+
+Verification reads the final DOCX after layout. It joins split runs in reading order, checks literal passages around citations and equations, and checks table rows and cells separately. A missing paragraph or a lost minus sign in an ordinary cell fails. Finding a native Word equation confirms its presence. Check the equation itself, complex fields and ambiguous matches in the proof.
+
 ## Development
 
 ```bash

@@ -92,3 +92,89 @@ def test_wrap_or_ambiguous_repetition(tmp_path):
 
     assert observe(["left", "right"]) == ["confirmed", "confirmed"]
     assert observe(["left", "left", "right", "right"]) == ["needs_inspection"] * 4
+
+
+@pytest.fixture(scope="module")
+def control(tmp_path_factory):
+    root = tmp_path_factory.mktemp("preservation")
+    source = f"""# Winter survey
+
+## Methods
+
+All recorders started at the same time.
+
+The calculated difference was **−2.31** mm across the two regions.
+
+These data describe the first winter only.^[An independent note contains the secondary observation.]
+
+| Region | Change (mm) |
+|--------|------------:|
+| South  |       −2.31 |
+| North  |        0.24 |
+
+![The southern estimate after calibration.]({FIG}){{#fig-south width=44%}}
+
+$$ d = a - b $$
+
+More than one reading was available.
+"""
+    profile = manuscript(root, source, figures={"placement": "in_place"}, line_numbering="none")
+    work = root / "draft"
+    assert main(["verify", "-c", str(root / "build.yaml"), "--workdir", str(work)]) == 0
+    document, inventory, _ = build._parse(profile, root, inspect=True)
+    inventory.check_arrangement(document)
+    return root / "out", inventory, work / "latex/input.aux"
+
+
+@needs_pdf
+@pytest.mark.parametrize("issue,kind", [
+    ("paragraph", "paragraph"), ("sign", "paragraph"), ("caption", "caption"),
+    ("note", "note"), ("table_sign", "table"), ("expression", "math"),
+])
+def test_word_detects_tampering_before_hash(tmp_path, control, issue, kind):
+    source, inventory, aux = control
+    path = tmp_path / "damaged.docx"
+    path.write_bytes((source / "p.docx").read_bytes())
+
+    def damage(root):
+        if issue == "paragraph":
+            body = root.find("w:body", NS)
+            body.remove(next(p for p in body.findall("w:p", NS) if "All recorders" in "".join(p.itertext())))
+        elif issue == "expression":
+            for expression in root.findall(".//m:oMath", NS):
+                expression.tag = "missing"
+        else:
+            terms = {"sign": "−2.31", "caption": "The southern", "note": "An independent", "table_sign": "−2.31"}
+            pattern = ".//w:tc//w:t" if issue == "table_sign" else ".//w:t"
+            node = next(t for t in root.findall(pattern, NS) if terms[issue] in (t.text or ""))
+            node.text = node.text.replace("−", "") if issue.endswith("sign") else ""
+
+    rewrite_word(path, damage, "word/footnotes.xml" if issue == "note" else "word/document.xml")
+    assert verify_outputs({path: path}, False)["docx"]["drawings"] == 1
+    evidence = Evidence(inventory, aux)
+    with pytest.raises(ValueError, match="DOCX"):
+        verify_outputs({path: path}, False, evidence=evidence)
+    assert any(o["kind"] == kind and o["status"] == "contradicted" for o in evidence.observations)
+
+
+@needs_pdf
+def test_word_split_runs_and_equation_uncertainty(tmp_path, control):
+    source, inventory, aux = control
+    path = tmp_path / "split.docx"
+    path.write_bytes((source / "p.docx").read_bytes())
+
+    def split(root):
+        run = next(r for r in root.findall(".//w:r", NS) if "All recorders" in "".join(r.itertext()))
+        text = run.find("w:t", NS)
+        tail = text.text[5:]
+        text.text = text.text[:5]
+        p = next(p for p in root.findall(".//w:p", NS) if run in p)
+        extra = ET.Element(f"{{{W_NS}}}r")
+        ET.SubElement(extra, f"{{{W_NS}}}t").text = tail
+        p.insert(list(p).index(run) + 1, extra)
+
+    rewrite_word(path, split)
+    results = verify_outputs({path: path}, False, evidence=Evidence(inventory, aux))
+    for kind in ("native_math", "table", "note", "caption", "paragraph"):
+        assert any(o["kind"] == kind and o["status"] == "confirmed" for o in results["observations"])
+    assert any(o["kind"] == "math" and o["status"] == "needs_inspection" for o in results["observations"])

@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+from .content import word_content
 from .docx import EMU_PER_TWIP, R_NS, STANDARD_NAMESPACES as NS, W_NS
 from .evidence import Evidence
 from .links import pdf_links, word_links
@@ -212,6 +213,8 @@ def _docx(path: Path, anonymous: bool, evidence: Evidence | None = None) -> dict
                 raise ValueError(f"DOCX internal link to {anchor!r} has {bookmarks[anchor]} matching bookmarks.")
         if evidence:
             word_links(evidence, stories)
+            title = ET.fromstring(archive.read("docProps/core.xml")).findtext("{*}title") or ""
+            word_content(evidence, stories, title)
         return {"drawings": _check_drawings(document), "internal_links": len(anchors)}
 
 

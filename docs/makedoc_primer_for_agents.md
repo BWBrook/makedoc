@@ -309,6 +309,8 @@ Look under `measurements.citations` for selected record fingerprints and the loc
 
 On `LINK_DESTINATION` inspect the source ID and the rejected link in `--workdir`. A PDF link with an uncertain mapping needs a manual click. Imported references are labels in a separate file.
 
+Review `verification.observations` in the private manifest. A confirmed Word passage refers to its literal text. Independently inspect complex fields, code layout, equations and superscripts.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

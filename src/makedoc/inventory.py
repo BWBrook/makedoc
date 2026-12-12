@@ -16,16 +16,17 @@ from pathlib import Path
 from .report import Problem
 
 CLAIM = re.compile(r"[CV]\d+$")
+GAP = "\ufffc"  # A writer-specific inline (citation, note marker, maths or raw content).
 
 
 def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False) -> str:
+def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False, surface: bool = False) -> str:
     """Visible text or the subset counted in a word budget. Never stringify attributes."""
     if isinstance(node, list):
-        return "".join(inline_text(n, prose=prose, unlabelled=unlabelled) for n in node)
+        return "".join(inline_text(n, prose=prose, unlabelled=unlabelled, surface=surface) for n in node)
     if not isinstance(node, dict):
         return ""
     kind, c = node.get("t"), node.get("c")
@@ -33,6 +34,11 @@ def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False) 
         return c
     if kind in ("Space", "SoftBreak", "LineBreak"):
         return " "
+    if surface:
+        if kind in ("Cite", "Note", "Math", "RawInline", "Image"):
+            return GAP
+        if kind == "Quoted":
+            return GAP + inline_text(c[1], surface=True) + GAP
     if kind in ("Image", "Note", "RawInline"):
         return " " if prose else ""
     if kind in ("Math", "Code", "Cite") and prose:
@@ -46,7 +52,7 @@ def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False) 
         return ""
     if kind in ("Link", "Span", "Quoted", "Cite"):
         c = c[1]
-    return inline_text(c, prose=prose, unlabelled=unlabelled)
+    return inline_text(c, prose=prose, unlabelled=unlabelled, surface=surface)
 
 
 def table_rows(table: list):
@@ -90,13 +96,18 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
         if kind == "Header":
             section = c[1][0]
             add("heading", inline_text(c[2]), id=section, level=c[0],
-                unlabelled=inline_text(c[2], unlabelled=True))
+                unlabelled=inline_text(c[2], unlabelled=True), surface=inline_text(c[2], surface=True))
             visit(c[2])
             return
         if kind in ("Para", "Plain"):
             text = inline_text(c).strip()
             if text:
-                add("paragraph", text, context=context, prose=inline_text(c, prose=True).strip(),
+                attr = next((n["c"][0] for n in c if n["t"] == "Span"
+                             and dict(n["c"][0][2]).get("custom-style", "").startswith("Makedoc")), None)
+                if attr:
+                    owner = attr[0]
+                add("paragraph", text, context=context, id=attr[0] if attr else "",
+                    surface=inline_text(c, surface=True).strip(), prose=inline_text(c, prose=True).strip(),
                     unlabelled=inline_text(c, unlabelled=True).strip())
         elif kind == "Note":
             add("note")
@@ -111,7 +122,10 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
             visit(c[2], owner=c[0][0], context="figure")
             return
         elif kind == "Table":
-            add("table", id=c[0][0] or owner)
+            rows = [[" ".join(inline_text(block, surface=True) for block in cell[4]) for cell in cells]
+                    for _, cells in table_rows(c)]
+            merged = any(cell[2:4] != [1, 1] for _, cells in table_rows(c) for cell in cells)
+            add("table", id=c[0][0] or owner, rows=rows, merged=merged, headers=len(c[3][1]))
             visit(c[1], context="caption")
             visit(c[3:], context="cell")
             return
@@ -128,7 +142,7 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
         elif kind == "Math":
             add("math", c[1], display=c[0]["t"] == "DisplayMath", id=owner, context=context)
         elif kind == "CodeBlock":
-            add("code", c[1])
+            add("code", c[1], id=c[0][0], surface=c[1], context=context)
         elif kind in ("RawBlock", "RawInline"):
             add("raw", c[1], format=c[0])
         elif kind == "Cite":
@@ -195,12 +209,23 @@ class Inventory:
             return item["kind"], item.get("target", item.get("path", item.get("unlabelled", item["text"])))
 
         originals = defaultdict(deque)
+        figures = {f["id"]: f for f in self.figures if f["id"]}
+        captions = {}
         for src in self.items:
             originals[identity(src)].append(src)
+            if src["kind"] == "image" and (figure := figures.get(src["id"])):
+                captions[(figure["label"] + " " + src["text"]).strip()] = src
         for index, item in enumerate(self.planned, 1):
             item["plan"] = index
             matches = originals[identity(item)]
             source = matches.popleft() if matches else previous.get((item["block"], item["kind"]))
+            if item["kind"] == "paragraph" and item["text"] in captions:
+                source = captions[item["text"]]
+                item["id"] = source["id"]
+            if item["kind"] == "table" and source:
+                item["id"] = source["id"]
+            if item["kind"] == "paragraph" and item.get("id") in figures and not source:
+                source = next((i for i in self.items if i["kind"] == "image" and i["id"] == item["id"]), None)
             if source:
                 item.update(source=source["source"], origin_block=source.get("origin_block", source["block"]))
 
