@@ -139,10 +139,10 @@ class Profile:
         }
 
 
-def load_config(path: Path) -> dict[str, Any]:
+def load_config(path: Path, *, origins: bool = False) -> dict[str, Any]:
     if not path.exists():
         raise ValueError(f"Config file not found: {path}")
-    data = load_yaml(path)
+    data = load_yaml(path, origins=origins)
     if not isinstance(data, dict):
         raise ValueError("Config root must be a mapping.")
     profiles = data.get("profiles")

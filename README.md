@@ -53,12 +53,12 @@ Every command that reads a config takes `-c PATH` (default `settings/build.yaml`
 | Command | What it does |
 | --- | --- |
 | `makedoc build` | Builds PDF and DOCX and writes a build manifest. `--pdf` or `--docx` builds one format. `--strict` turns warnings into a failing exit code. `--workdir DIR` keeps the intermediate files (`prepared.md`, `resolved.json`, `layout.tex`, LaTeX logs). |
-| `makedoc check` | Validates the config, lints the sources and audits citations against the bibliography. Does not build. |
+| `makedoc check` | Validates the config, lints the sources and audits citations against the bibliography. `--resolved` also runs the Pandoc reader, checks links, audits parsed citations and inspects local figures. Neither mode renders. |
 | `makedoc verify` | Checks the sources, strictly builds both formats and checks the submission files and hashes. Accepts `--workdir DIR` and `--anonymous`. |
 | `makedoc profiles` | Lists the profiles in a config. |
-| `makedoc show` | Prints a profile with every path and default resolved. |
+| `makedoc show` | Prints a profile with every path and default resolved. `--origins` distinguishes profile settings, YAML merges, overrides, defaults and derived values. |
 | `makedoc init [DIR]` | Writes the starter layout. Refuses to overwrite files. |
-| `makedoc doctor` | Checks Pandoc, xelatex and the LaTeX packages makedoc uses. |
+| `makedoc doctor` | Checks Pandoc, xelatex and LaTeX packages. Add `-p NAME` or `--all` to resolve the project and check declared fonts and PDF image conversion. `--render-docx` requires LibreOffice. |
 | `makedoc csl search JOURNAL` | Lists matching citation styles, local and from the Zotero style repository. |
 | `makedoc csl fetch JOURNAL` | Uses a local style or downloads an exact match to `./csl` (or `--dest DIR`). Choose a specific result with `--style-id ID`. Use `--force` to refresh from the repository. |
 
@@ -163,7 +163,7 @@ Some styles delegate to an `independent-parent`. Keep the parent file locally to
 
 Bibliography entries nobody cites are counted but do not fail.
 
-`makedoc build` permits unfinished citations in drafts. It always validates the bibliography and rejects excess table cells that Pandoc would discard, even outside `lint_sources`. A missing local figure image fails the build. `makedoc check` does not open images. The build warns on horizontal or vertical overflow greater than 1 pt in the final TeX log. Use `--workdir DIR` to inspect the surrounding text in `DIR/latex/input.log`. Line numbers in that log refer to generated TeX. `--strict` rejects warnings.
+`makedoc build` permits unfinished citations in drafts. It always validates the bibliography and rejects excess table cells that Pandoc would discard, even outside `lint_sources`. A missing local figure image fails the build. Plain `makedoc check` does not open images or require Pandoc. Use `makedoc check --resolved --all` while writing to check the layout instructions, local image files and references without invoking either writer. This treats structural warnings as errors. It cannot measure final pages or TeX overflow. The build warns on horizontal or vertical overflow greater than 1 pt in the final TeX log. Use `--workdir DIR` to inspect the surrounding text in `DIR/latex/input.log`. Line numbers in that log refer to generated TeX. `--strict` rejects warnings.
 
 ### Before submission
 

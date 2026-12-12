@@ -211,7 +211,7 @@ A raw block (```` ```{=latex} ````) in the body is passed to LaTeX and ignored b
 
 ## 5. Checks, warnings and what a green build means
 
-`makedoc check` reports invalid config or author data, missing declared inputs, a `[REF]` placeholder, a hand-typed author–year citation, a pipe-table header or row that disagrees with its separator, ambiguous bibliography IDs and missing citations. Unused references are counted. Image files are checked during rendering.
+`makedoc check` reports invalid config or author data, missing declared inputs, a `[REF]` placeholder, a hand-typed author–year citation, a pipe-table header or row that disagrees with its separator, ambiguous bibliography IDs and missing citations. Unused references are counted. Plain `check` runs without Pandoc. Run `check --all --resolved` for parsed targets, citations, layout instructions and local images without rendering. It rejects structural warnings. Use `show --origins` to trace inherited values and `doctor -p NAME` to check a selected profile, its fonts and the PDF converter. `doctor --render-docx` also requires LibreOffice.
 
 `makedoc build` permits unfinished citations in drafts. It always checks for excess table cells and ambiguous bibliographies. Close divs, code fences and comments within a source file. Leave author and figure placeholders empty. Keep all outputs and retained intermediates separate from the inputs.
 

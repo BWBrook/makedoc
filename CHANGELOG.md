@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `check --resolved` to report parsed link, citation and image problems together before rendering. Add `show --origins` and profile-aware `doctor` with font, conversion and optional preview checks.
+
 - In verification, capture a private source inventory before arranging the document. Check occurrences of paragraphs, figures, visible captions, links, citations, equations, headings, notes, code blocks and tables before rendering.
 
 - Add `--json` to check, build and verify. Report stable findings, source locations, per-profile results, measurements, unrun phases and installed paths. Preserve text output and exit status by default.

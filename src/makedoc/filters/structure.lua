@@ -13,6 +13,7 @@
 -- by a Lua error; warnings as `[WARNING] ...`. build.py reads both.
 
 local stringify = pandoc.utils.stringify
+local preflight = false
 
 local function warn(message)
   io.stderr:write("[WARNING] " .. message .. "\n")
@@ -115,11 +116,15 @@ local function resolve_image(image, source_dir)
     path = pandoc.path.join({ source_dir, path })
   end
   path = collapse(path)
-  local handle = io.open(path, "rb")
-  if not handle then
-    fail("Image file not found: " .. percent_decode(src) .. " -> " .. path)
+  -- During a resolved check, let Python inspect all the local files together so
+  -- the first missing image does not mask other links and citations.
+  if not preflight then
+    local handle = io.open(path, "rb")
+    if not handle then
+      fail("Image file not found: " .. percent_decode(src) .. " -> " .. path)
+    end
+    handle:close()
   end
-  handle:close()
   image.src = path
   return image
 end
@@ -496,6 +501,8 @@ local function check_figure_links(doc, figures)
       report('figure link #' .. id .. ' reads "' .. text .. '", expected ' .. expected)
     elseif not ids[id] and (full or id:lower():match("^fig[%-%._:]") or (number and not id:match("^ref%-"))) then
       report('missing figure target #' .. id .. ' for link "' .. text .. '"')
+    elseif preflight and id ~= "" and not ids[id] and not id:match("^ref%-") then
+      report("missing link target #" .. id)
     end
   end
 end
@@ -579,6 +586,7 @@ function Pandoc(doc)
     fail("The metadata key makedoc-inventory is reserved. Rename it in the manuscript.")
   end
   local map = doc.meta.makedoc or {}
+  preflight = setting(map, "preflight", false)
   local config = {
     placement = setting(map, "placement", "pages"),
     caption_position = setting(map, "caption_position", "top"),

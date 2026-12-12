@@ -71,3 +71,78 @@ def test_anonymous_failure_keeps_data_out_of_json(tmp_path, capsys):
     assert result["findings"][0]["code"] == "ANONYMOUS_METADATA"
     assert "A Secret" not in json.dumps(result)
     assert str(tmp_path) not in json.dumps(result)
+
+
+@needs_pandoc
+def test_resolved_collects_independent_errors_without_writers(tmp_path, monkeypatch, capsys):
+    import subprocess
+
+    manuscript(tmp_path, "# Rainfall\n\nUnknown [@missing].\n\nSee Fig. [1](#fig-absent).\n\n"
+               "![Sites](missing.pdf){#fig-sites}\n")
+    original = subprocess.run
+    calls = []
+
+    def run(args, *a, **kw):
+        calls.append(args)
+        assert args[0] == "pandoc" and "json" in args and "--citeproc" not in args
+        return original(args, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    config = tmp_path / "build.yaml"
+    invoke(capsys, config, "check")
+    assert calls == []
+    result = invoke(capsys, config, "check", "--resolved")
+    assert len(calls) == 1
+    assert result["not_run"] == ["render", "publish"]
+    assert {i["code"] for i in result["findings"]} == {"CITATION_UNKNOWN", "FIGURE_TARGET", "IMAGE_MISSING"}
+    assert next(i for i in result["findings"] if i["code"] == "FIGURE_TARGET")["line"] == 5
+    assert not (tmp_path / "out").exists()
+
+
+@needs_pandoc
+def test_resolved_human_summary_and_no_page_guess(tmp_path, capsys):
+    manuscript(tmp_path, "# A paper\n\n![Chart](bad.png){#fig-bad}")
+    (tmp_path / "bad.png").write_bytes(b"not a valid PNG")
+    config = tmp_path / "build.yaml"
+    assert main(["check", "--resolved", "-c", str(config)]) == 1
+    result = capsys.readouterr()
+    assert "not measured" in result.out
+    assert "IMAGE_PNG" in result.err and "#fig-bad" in result.err
+
+
+def test_nested_origins_come_from_yaml_not_value_comparison(tmp_path, capsys):
+    import yaml
+
+    config = tmp_path / "profiles.yaml"
+    config.write_text("""default_profile: paper
+common: &common
+  output_stem: text
+  margins: {top: 2}
+  bibliography: refs.yaml
+  manuscript_sources: [main.md]
+profiles:
+  paper:
+    <<: *common
+    output_stem: text
+    output_dir: out
+""")
+    assert main(["show", "--origins", "-c", str(config)]) == 0
+    origins = yaml.safe_load(capsys.readouterr().out)["paper"]["_origins"]
+    assert origins["margins.top"] == "merge"
+    assert origins["margins.bottom"] == "default"
+    assert origins["output_stem"] == "override"
+    assert origins["output_dir"] == "profile"
+    assert origins["pdf_out"] == "derived"
+
+
+@needs_pdf
+def test_profile_doctor_checks_optional_tools(tmp_path, capsys, monkeypatch):
+    import shutil
+
+    manuscript(tmp_path, "Report.")
+    find = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda tool: None if tool in ("soffice", "libreoffice") else find(tool))
+    args = ["doctor", "-p", "p", "-c", str(tmp_path / "build.yaml")]
+    assert main(args) == 0
+    assert main([*args, "--render-docx"]) == 1
+    assert "MISSING  LibreOffice" in capsys.readouterr().out

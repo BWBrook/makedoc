@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import yaml
 
 from . import __version__, csl
-from .build import FORMATS, PDF_ENGINE, BuildError, build_profiles
+from .build import FORMATS, PDF_ENGINE, BuildError, build_profiles, check_resolved
 from .lint import check_sources
 from .manifest import InputFile, profile_inputs
 from .outputs import check_destinations, destinations
@@ -79,6 +79,8 @@ def parser() -> argparse.ArgumentParser:
         "check", help="validate the config, lint the sources and audit citations (no build)"
     )
     _add_selection(check)
+    check.add_argument("--resolved", action="store_true",
+                       help="parse with Pandoc and check manuscript structure and figures without writing outputs")
     check.add_argument("--json", action="store_true", help="write a single JSON command report")
     check.set_defaults(func=cmd_check)
 
@@ -88,6 +90,7 @@ def parser() -> argparse.ArgumentParser:
 
     show = sub.add_parser("show", help="print a profile with every path and default resolved")
     _add_selection(show)
+    show.add_argument("--origins", action="store_true", help="explain defaults, YAML merges and overrides")
     show.set_defaults(func=cmd_show)
 
     init = sub.add_parser("init", help="write a starter manuscript layout into a directory")
@@ -95,6 +98,8 @@ def parser() -> argparse.ArgumentParser:
     init.set_defaults(func=cmd_init)
 
     doctor = sub.add_parser("doctor", help="check that Pandoc, xelatex and LaTeX packages are present")
+    _add_selection(doctor)
+    doctor.add_argument("--render-docx", action="store_true", help="require an optional LibreOffice preview renderer")
     doctor.set_defaults(func=cmd_doctor)
 
     csl_parser = sub.add_parser("csl", help="find or download a citation style by journal name")
@@ -125,7 +130,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def _selected_profiles(args: argparse.Namespace, config_path: Path) -> tuple[dict, list[Profile]]:
-    config = load_config(config_path)
+    config = load_config(config_path, origins=getattr(args, "origins", False))
     names = profile_names(config) if args.all else list(dict.fromkeys(args.profile))
     if args.command == "show":
         return config, [resolve_profile(config, name, config_path=config_path) for name in names or [None]]
@@ -133,7 +138,7 @@ def _selected_profiles(args: argparse.Namespace, config_path: Path) -> tuple[dic
     profiles, problems = validate_profiles(config, config_path, names)
     for problem in problems:
         args.report.add(Finding("CONFIG_ERROR", problem, "config"))
-        if not args.json:
+        if not getattr(args, "json", False):
             print(f"config: {problem}", file=sys.stderr)
     return config, [] if problems else profiles
 
@@ -166,7 +171,8 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    path = Path(args.config)
+    path = Path(args.config).absolute()
+    config_file = InputFile.capture(path) if args.resolved else None
     _, profiles = _selected_profiles(args, path)
     if not profiles:
         return 1
@@ -174,6 +180,15 @@ def cmd_check(args: argparse.Namespace) -> int:
                         *(Path(p) for profile in profiles for p in profile.lint_sources)],
                        destinations(profiles, FORMATS))
     report = args.report
+    if config_file:
+        check_resolved(profiles, config_file, report)
+        if not args.json:
+            for item in report.findings:
+                print(f"[{item.profile}] {item.code}  {item}", file=sys.stderr)
+            for name, values in report.measurements.items():
+                print(f"[{name}] Figures: {values['figures']}, local images: {values['local_images']}, "
+                      f"citation keys: {values['citation_keys']}. PDF pages not measured.")
+        return int(any(f.severity == "error" for f in report.findings))
     report.phase = "source"
     bibliography = cache(load_bibliography_keys)
     for profile in profiles:
@@ -207,8 +222,25 @@ def cmd_profiles(args: argparse.Namespace) -> int:
 
 
 def cmd_show(args: argparse.Namespace) -> int:
-    _, profiles = _selected_profiles(args, Path(args.config))
+    config, profiles = _selected_profiles(args, Path(args.config))
     data = {profile.name: profile.to_dict() for profile in profiles}
+    if args.origins:
+        for name, values in data.items():
+            raw = config["profiles"][name]
+            origins = {}
+            for key, value in values.items():
+                fallback = "derived" if key in ("name", "pdf_out", "docx_out", "resource_paths") else "default"
+                origins[key] = raw.origins.get(key, fallback)
+                if isinstance(value, dict):
+                    nested = getattr(raw.get(key), "origins", {})
+                    for part in value:
+                        source = nested.get(part, "default")
+                        if source == "profile" and origins[key] in ("merge", "override"):
+                            source = origins[key]
+                        if key == "review_markup" and isinstance(raw.get(key), bool):
+                            source = origins[key]
+                        origins[f"{key}.{part}"] = source
+            values["_origins"] = origins
     print(yaml.safe_dump(data, sort_keys=False).strip())
     return 0
 
@@ -243,6 +275,26 @@ def _kpsewhich(name: str) -> bool:
     return bool(proc.stdout.strip())
 
 
+def _check_fonts(profiles: list[Profile]) -> list[str]:
+    fonts = {font for p in profiles for font in p.fonts.values()}
+    if not fonts:
+        return []
+    if not shutil.which("fc-list"):
+        print("unchecked fonts (install fontconfig to check declared font families)")
+        return []
+    families = subprocess.run(["fc-list", "--format=%{family}\n%{fullname}\n%{postscriptname}\n"],
+                              capture_output=True, text=True, check=False)
+    available = {f.strip().casefold() for line in families.stdout.splitlines() for f in line.split(",")}
+    missing = []
+    for font in sorted(fonts):
+        if font.casefold() in available:
+            print(f"ok       font {font}")
+        else:
+            print(f"MISSING  font {font} in fontconfig. Check the family name with fc-list.")
+            missing.append(font)
+    return missing
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     missing: list[str] = []
     for tool in ("pandoc", PDF_ENGINE):
@@ -259,10 +311,37 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         else:
             print(f"MISSING  LaTeX package {package}")
             missing.append(package)
+    need_converter = False
+    if args.profile or args.all:
+        path = Path(args.config).absolute()
+        config_file = InputFile.capture(path)
+        _, profiles = _selected_profiles(args, path)
+        if not profiles:
+            return 1
+        if not missing:
+            report = Report("check")
+            report.select([p.name for p in profiles])
+            check_resolved(profiles, config_file, report)
+            for item in report.findings:
+                print(f"[{item.profile}] {item.code}  {item}", file=sys.stderr)
+            if report.findings:
+                return 1
+            need_converter = any(data["pdf_images"] for data in report.measurements.values())
+        missing.extend(_check_fonts(profiles))
     if shutil.which("pdftoppm"):
         print("ok       pdftoppm (Poppler)")
+    elif need_converter:
+        print("MISSING  pdftoppm for the selected PDF images")
+        missing.append("pdftoppm")
     else:
         print("optional pdftoppm (Poppler): needed only to show PDF figures in the DOCX")
+    if shutil.which("soffice") or shutil.which("libreoffice"):
+        print("ok       LibreOffice (optional DOCX preview)")
+    elif args.render_docx:
+        print("MISSING  LibreOffice. Install it and put soffice on PATH.")
+        missing.append("LibreOffice")
+    else:
+        print("optional LibreOffice for DOCX previews")
     if missing:
         platform = "darwin" if sys.platform == "darwin" else "linux"
         print(f"\nInstall hint: {INSTALL_HINTS[platform]}")
@@ -309,7 +388,9 @@ def main(argv: list[str] | None = None) -> int:
         status = 1
     if machine:
         if args.command == "check":
-            report.not_run.extend(["resolve", "render", "publish"])
+            if report.phase != "resolve":
+                report.not_run.append("resolve")
+            report.not_run.extend(["render", "publish"])
         elif status:
             phases = ["config", "resolve", "render", "publish"]
             report.not_run.extend(phases[phases.index(report.phase) + 1:])

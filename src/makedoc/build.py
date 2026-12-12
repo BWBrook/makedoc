@@ -23,11 +23,12 @@ from .inventory import Inventory
 from .layout import render_layout
 from .lint import check_sources, lint_tables
 from .manifest import InputFile, build_provenance, manifest_path, profile_inputs, write_manifest
+from .markdown_scan import scan_markdown_lines
 from .outputs import check_destinations, destinations, publish
 from .prepare import prepare_markdown, structure_metadata
 from .profile import Profile, load_config
 from .refs import load_bibliography_keys
-from .report import Report, collect_warnings, diagnostic, warn
+from .report import Finding, Report, collect_warnings, diagnostic, warn
 from .verify import check_source_metadata, verify_installed, verify_outputs
 
 PANDOC_FROM = "markdown+yaml_metadata_block+tex_math_dollars+tex_math_single_backslash"
@@ -105,13 +106,15 @@ def _resolve(profile: Profile, work: Path) -> tuple[Path, list[str]]:
     return work / "resolved.json", warnings
 
 
-def _parse(profile: Profile, work: Path, *, inspect: bool = False) -> tuple[dict, Inventory, list[str]]:
+def _parse(profile: Profile, work: Path, *, inspect: bool = False,
+           preflight: bool = False) -> tuple[dict, Inventory, list[str]]:
     """Parse the sources once and arrange them for the profile; both formats build from this."""
     prepared = work / "prepared.md"
     prepared.write_text(prepare_markdown(profile), encoding="utf-8")
     settings = work / "structure.yaml"
     metadata = structure_metadata(profile)
     metadata["makedoc"]["inspect"] = inspect
+    metadata["makedoc"]["preflight"] = preflight
     settings.write_text(yaml.safe_dump(metadata, allow_unicode=True), encoding="utf-8")
     resolved = work / "resolved.json"
     warnings = _run_pandoc(
@@ -371,6 +374,19 @@ def _style_inputs(style: Path, inputs: list[InputFile], batch: _BuildInputs, str
     return []
 
 
+def _structure_finding(message: str, profile: Profile) -> Finding:
+    finding = diagnostic(message, "resolve", profile.name)
+    if finding.code in ("FIGURE_TARGET", "FIGURE_NUMBER", "LINK_TARGET"):
+        target = re.search(r"#[^\s]+", message)
+        if target:
+            token = f"({target[0]})"
+            hits = [(source, line.line) for source in profile.manuscript_sources
+                    for line in scan_markdown_lines(Path(source)) if token in line.searchable]
+            if len(hits) == 1:
+                finding.source, finding.line = hits[0]
+    return finding
+
+
 def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | None, *,
              docx: bool, strict: bool, verify: bool, anonymous: bool, report: Report) -> _Job:
     work.mkdir()
@@ -388,7 +404,8 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
             for problem in problems:
                 report.add(problem.finding(profile.name))
             raise BuildError("\n".join(f"{e.source}:{e.line}: {e.message}" for e in problems))
-    document, inventory, warnings = _parse(profile, work, inspect=verify)
+    preflight = report.operation == "check"
+    document, inventory, warnings = _parse(profile, work, inspect=verify, preflight=preflight)
     images, citations = document_resources(document)
     warnings.extend(style_warnings)
     if verify:
@@ -396,23 +413,64 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
         if anonymous:
             check_source_metadata(document["meta"])
         errors, _ = check_sources(profile, keys, citations)
-        if errors:
-            for problem in errors:
-                report.add(problem)
+        for problem in errors:
+            report.add(problem)
+        if errors and not preflight:
             raise BuildError("\n".join(map(str, errors)))
-    inputs.extend(batch.capture(path) for path in images)
+    if preflight:
+        report.measurements[profile.name] = {
+            "figures": len(inventory.figures), "citation_keys": len(citations),
+            "local_images": len(images), "pdf_pages": None,
+            "pdf_images": sum(p.suffix.lower() == ".pdf" for p in images),
+        }
+        for warning in warnings:
+            report.add(_structure_finding(warning, profile))
     for path in images:
-        if path.suffix.lower() == ".pdf":
-            try:
+        try:
+            if not path.is_file():
+                raise ValueError(f"Image file not found: {path}")
+            inputs.append(batch.capture(path))
+            if path.suffix.lower() == ".pdf":
                 count = batch.image_pages(path)
                 if count != 1:
                     raise ValueError(f"PDF image {path} has {count} pages. Split it into named panels "
                                      "or export a single page for embedding.")
-            except ValueError as exc:
-                ids = inventory.image_ids(path)
-                raise BuildError(f"{ids}: {exc}" if ids else str(exc)) from exc
+            elif preflight and invisible_pngs([path]):
+                raise ValueError(f"PNG image {path} has 16-bit alpha. Re-export in 8-bit colour.")
+        except (BuildError, ValueError, OSError) as exc:
+            ids = inventory.image_ids(path)
+            message = f"{ids}: {exc}" if ids else str(exc)
+            if not preflight:
+                raise BuildError(message) from exc
+            finding = diagnostic(message, "resolve", profile.name)
+            finding.source = str(path)
+            report.add(finding)
     rasters = _plan_rasters(document, images, work) if docx else {}
     return _Job(profile, work, keep, inputs, warnings, list(images), rasters, inventory)
+
+
+def check_resolved(profiles: list[Profile], config_file: InputFile, report: Report) -> None:
+    """Run the build's reader and checks without starting either writer."""
+    report.phase = "resolve"
+    require_tools(())
+    targets = destinations(profiles, FORMATS)
+    batch = _BuildInputs(config_file, targets)
+    jobs = []
+    with tempfile.TemporaryDirectory(prefix="makedoc-check-") as temp:
+        for index, profile in enumerate(profiles):
+            report.profile = profile.name
+            try:
+                job = _prepare(profile, batch, Path(temp) / str(index), None, docx=False, strict=True,
+                               verify=True, anonymous=False, report=report)
+                jobs.append(job)
+                if report.results[profile.name] != "failed":
+                    report.results[profile.name] = "ok"
+            except (BuildError, OSError, ValueError) as exc:
+                report.failure(exc)
+    report.profile = None
+    check_destinations(_protected(jobs), targets)
+    for entry in batch.files.values():
+        entry.verify()
 
 
 def _record_tex_inputs(job: _Job, batch: _BuildInputs) -> None:
