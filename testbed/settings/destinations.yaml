@@ -1,0 +1,28 @@
+# Different arrangements of one synthetic article. See ../study/README.md for scope.
+default_profile: review
+common: &article
+  manuscript_sources: [../study/layouts.md]
+  bibliography: ../references/fixture_refs.yaml
+  output_dir: ../build/destinations
+  line_numbering: none
+  references_new_page: false
+  limits: {require_figure_alt: true}
+profiles:
+  review:
+    <<: *article
+    output_stem: review
+    figures: {placement: in_place}
+  production:
+    <<: *article
+    output_stem: production
+    figures: {placement: in_place}
+packets:
+  review:
+    anonymous: true
+    files:
+      - {profile: review, format: pdf, as: review.pdf}
+  production:
+    anonymous: false
+    files:
+      - {profile: production, format: docx, as: article.docx}
+    figures_from: [production]

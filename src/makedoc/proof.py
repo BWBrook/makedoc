@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from .inventory import digest
 from .markup import raw_role
 from .outputs import fresh_directory
+from .packet import delivery
 from .preview import Gallery, page_previews, require_previews
 from .receipt import SCHEMA, Snapshot, copy_member, fingerprint, load_snapshot, seal, write_json
 from .report import Problem, Report
@@ -42,6 +43,7 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
     inputs = {i.path: i.record["sha256"] for i in job.inputs}
     measurements = manifest["measurements"]
     observations = manifest["verification"]["observations"]
+    assets = {asset.id: asset for asset in job.artwork}
     locations, sections, items = {}, {}, []
     for detail in observations:
         if detail["status"] in ("needs_inspection", "not_run") and detail.get("plan"):
@@ -98,6 +100,10 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
             entry.update(alt=item["alt"], width=item["width"], artwork_sha256=inputs.get(path),
                          thumbnail=gallery.picture(path, inputs.get(path)),
                          label=inv.labels.get(item["id"], {}).get("label", ""))
+            if asset := assets.get(item["id"]):
+                detail = asset.observation()
+                detail["thumbnail"] = gallery.picture(asset.file.path, detail["sha256"])
+                entry["delivery"] = detail
         if kind == "raw":
             entry.update(format=item["format"], text="")
         items.append(entry)
@@ -158,6 +164,12 @@ class Proof:
                 member.update(profile=name, role="document", format=fmt, filename=path.name, export=None,
                               pages=manifest["measurements"].get("pdf_pages") if fmt == "pdf" else None)
                 files.append(member)
+            for asset in job.artwork:
+                info = asset.observation()
+                relative = f"files/{len(files) + 1:03d}-{asset.filename}"
+                member = copy_member(root, relative, asset.file.path, info["sha256"])
+                member.update(info, profile=name, role="artwork", export=None)
+                files.append(member)
         if self.packet:
             self.packet.assign(files)
         receipt = {
@@ -189,6 +201,6 @@ class Proof:
                         "receipt_sha256": self.expected, "run_id": receipt["run_id"]}
         if self.packet:
             report.proof.update(packet=self.packet.name, anonymous=self.packet.anonymous,
-                                delivery=[f.export for f in self.packet.files])
+                                delivery=[f["export"] for f in delivery(receipt)])
         if self.previous:
             report.proof["changes"] = len(details["changes"])

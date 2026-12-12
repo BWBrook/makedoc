@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bind explicit `delivery` artwork to figure IDs and computed filenames. `figures_from` adds checked originals to packets. Compare manuscript graphics and proposed deliveries side by side.
+
 - Export a named packet from one intact proof with `makedoc pack NAME --from DIR --out NEW_DIR`. Check delivery names, roles, hashes and proof integrity before and after installation.
 
 - Declare named packets with exact profile, format, delivery name and audience. `verify --packet NAME --proof DIR` verifies all selected documents and labels the delivery files in the proof.

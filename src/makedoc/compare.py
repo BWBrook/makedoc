@@ -125,6 +125,10 @@ def _objects(root: Path, previous: Snapshot, old: dict, new: dict, add) -> None:
                 add("description", f"Description changed · #{identifier}", a["alt"], b["alt"], b)
             if a["width"] != b["width"]:
                 add("layout", f"Placed width changed · #{identifier}", a["width"], b["width"], b)
+            left, right = a.get("delivery"), b.get("delivery")
+            if left and right and left["sha256"] != right["sha256"]:
+                add("artwork", f"Production file changed · #{identifier}", left["filename"], right["filename"], b,
+                    images=[_copy_old(root, previous, left), right.get("thumbnail")])
     for key in sorted(old["labels"].keys() & new["labels"].keys()):
         a, b = old["labels"][key], new["labels"][key]
         if a["label"] != b["label"]:

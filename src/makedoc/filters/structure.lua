@@ -100,11 +100,7 @@ local function collapse(path)
   return pandoc.path.join(parts)
 end
 
-local function resolve_image(image, source_dir)
-  local src = image.src
-  if src == "" or is_remote(src) then
-    return image
-  end
+local function local_path(src, source_dir)
   local path = percent_decode(src)
   if path:sub(1, 2) == "~/" then
     path = pandoc.path.join({ os.getenv("HOME") or "~", path:sub(3) })
@@ -115,7 +111,15 @@ local function resolve_image(image, source_dir)
     end
     path = pandoc.path.join({ source_dir, path })
   end
-  path = collapse(path)
+  return collapse(path)
+end
+
+local function resolve_image(image, source_dir)
+  local src = image.src
+  if src == "" or is_remote(src) then
+    return image
+  end
+  local path = local_path(src, source_dir)
   -- During a resolved check, let Python inspect all the local files together so
   -- the first missing image does not mask other links and citations.
   if not preflight then
@@ -131,6 +135,7 @@ end
 
 local function resolve_images(blocks, source_count, ordinals, raw_items)
   local out = pandoc.List()
+  local supplied = 0
   local count, source, complete = 0, nil, false
   local common_dir
   local function missing_boundary()
@@ -172,6 +177,19 @@ local function resolve_images(blocks, source_count, ordinals, raw_items)
         out:insert(pandoc.walk_block(block, {
           RawBlock = record_raw, RawInline = record_raw,
           Image = function(image)
+            local delivery = image.attributes.delivery
+            if delivery then
+              local count = 0
+              for key, _ in pairs(image.attributes) do
+                if key == "delivery" then count = count + 1 end
+              end
+              if count > 1 then fail("A figure cannot have more than one delivery attribute.") end
+              if not delivery:match("%S") or is_remote(delivery) then
+                fail("A figure delivery must name one local artwork file.")
+              end
+              supplied = supplied + 1
+              image.attributes.delivery = local_path(delivery, dir)
+            end
             return resolve_image(image, dir)
           end,
         }))
@@ -181,7 +199,7 @@ local function resolve_images(blocks, source_count, ordinals, raw_items)
   if not complete or count ~= source_count then
     missing_boundary()
   end
-  return out, common_dir
+  return out, common_dir, supplied
 end
 
 -- Authors -----------------------------------------------------------------------------
@@ -744,15 +762,18 @@ function Pandoc(doc)
   local inventory = { schema = 1, figures = pandoc.List(), placement = config.placement }
   if setting(map, "inspect", false) then inventory.sources = pandoc.List() end
   inventory.raw = pandoc.List()
-  local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")),
-                                            inventory.sources, inventory.raw)
+  local blocks, common_dir, supplied = resolve_images(doc.blocks, tonumber(setting(map, "source_count")),
+                                                      inventory.sources, inventory.raw)
   inventory.title = file_title(doc.meta, blocks)
   if inventory.title ~= "" then doc.meta["title-meta"] = pandoc.MetaString(inventory.title) end
   -- An independent snapshot before any layout edits. Python reduces this to observations
   -- and discards the tree before either writer sees the document.
   local before = inventory.sources and pandoc.MetaBlocks(blocks:clone())
   local metadata = pandoc.Pandoc({}, doc.meta):walk({
-    Image = function(image) return resolve_image(image, common_dir) end,
+    Image = function(image)
+      if image.attributes.delivery then fail("Move delivery artwork to a numbered body figure.") end
+      return resolve_image(image, common_dir)
+    end,
   })
   if author_block then
     blocks = insert_authors(blocks, author_block)
@@ -765,8 +786,18 @@ function Pandoc(doc)
   blocks = place_figures(blocks, figures, config)
   local result = pandoc.Pandoc(blocks, metadata.meta)
   result = check_figure_links(result, figures, inventory, objects)
+  local has_delivery = supplied > 0
   for _, figure in ipairs(figures) do
-    inventory.figures:insert({ id = figure.id, path = figure.image.src, label = figure.label })
+    local delivery = figure.image.attributes.delivery
+    if delivery then supplied = supplied - 1 end
+    inventory.figures:insert({id = figure.id, path = figure.image.src, label = figure.label, delivery = delivery})
+  end
+  if supplied ~= 0 then fail("Use delivery only on top-level manuscript figures.") end
+  if has_delivery then
+    result = result:walk({ Image = function(image)
+      image.attributes.delivery = nil
+      return image
+    end })
   end
   result.meta["makedoc-inventory"] = pandoc.MetaMap({
     index = pandoc.MetaString(pandoc.json.encode(inventory)), before = before,

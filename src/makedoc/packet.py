@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .manifest import sha256_file
 from .outputs import fresh_directory, publish, staging_directory
+from .production import figure_name
 from .report import Problem, Report
 from .schema import ALLOWED_PACKET_KEYS
 
@@ -37,14 +38,20 @@ class Packet:
     name: str
     anonymous: bool
     files: tuple[File, ...]
+    figures_from: tuple[str, ...] = ()
 
     @property
     def profiles(self) -> list[str]:
         return list(dict.fromkeys(f.profile for f in self.files))
 
     def definition(self) -> dict:
-        return {"anonymous": self.anonymous,
+        return {"anonymous": self.anonymous, "figures_from": list(self.figures_from),
                 "files": [{"profile": f.profile, "format": f.format, "as": f.export} for f in self.files]}
+
+    def check_names(self, artwork: list[str]) -> None:
+        names = [n.casefold() for n in [*(f.export for f in self.files), *artwork]]
+        if len(names) != len(set(names)):
+            raise Problem("PACKET_CONFIG", "A production figure name conflicts with another delivery file.")
 
     def assign(self, members: list[dict]) -> None:
         available = {(f["profile"], f["format"]): f for f in members if f["role"] == "document"}
@@ -53,6 +60,13 @@ class Packet:
             if not member:
                 raise Problem("PACKET_SELECTION", "The packet requires a missing verified document.")
             member["export"] = file.export
+        for profile in self.figures_from:
+            art = [f for f in members if f["role"] == "artwork" and f["profile"] == profile]
+            if not art:
+                raise Problem("PACKET_SELECTION", "Missing production artwork in the selected packet.")
+            for item in art:
+                item["export"] = figure_name(item["number"], item["format"])
+        self.check_names([f["export"] for f in members if f["role"] == "artwork" and f["export"]])
 
 
 def parse_packet(name: str, raw: dict, profiles) -> Packet:
@@ -82,7 +96,11 @@ def parse_packet(name: str, raw: dict, profiles) -> Packet:
     if raw["anonymous"]:
         from .anonymity import check_text
         check_text("the packet and delivery names", name, *names)
-    return Packet(name, raw["anonymous"], tuple(files))
+    sources = raw.get("figures_from", [])
+    if (not isinstance(sources, list) or any(not isinstance(p, str) or p not in {f.profile for f in files}
+                                             for p in sources) or len(sources) != len(set(sources))):
+        raise Problem("PACKET_CONFIG", "figures_from must list unique document profiles selected by this packet.")
+    return Packet(name, raw["anonymous"], tuple(files), tuple(sources))
 
 
 def packets(config: dict) -> dict[str, Packet]:
@@ -112,10 +130,18 @@ def delivery(receipt: dict) -> list[dict]:
     profiles = receipt["profiles"]
     if type(receipt.get("anonymous")) is not bool or "packet" not in receipt:
         raise Problem("PROOF_INVALID", "No identity policy in the proof.")
-    roles = set()
+    roles, artwork = set(), set()
     for item in receipt["files"]:
         name, fmt = item.get("profile"), item.get("format")
         filename = item.get("filename")
+        if item.get("role") == "artwork":
+            key = item.get("id")
+            if (name not in profiles or not isinstance(key, str) or not key or (name, key) in artwork
+                    or filename != figure_name(item.get("number"), fmt)
+                    or not item["path"].endswith("-" + filename) or "export" not in item):
+                raise Problem("PROOF_INVALID", "Inconsistent production artwork mapping.")
+            artwork.add((name, key))
+            continue
         if (item.get("role") != "document" or name not in profiles or fmt not in ("pdf", "docx")
                 or not isinstance(filename, str) or not filename.endswith("." + fmt)
                 or "/" in filename or "\\" in filename or not item["path"].endswith("." + fmt)
@@ -129,6 +155,8 @@ def delivery(receipt: dict) -> list[dict]:
             raise Problem("PROOF_INVALID", "Unexpected delivery names in an ordinary proof.")
         return []
     selected = parse_packet(receipt["packet"], receipt.get("selection"), profiles)
+    if {name for name, _ in artwork} != set(selected.figures_from):
+        raise Problem("PROOF_INVALID", "Unexpected or missing production artwork.")
     if selected.anonymous != receipt["anonymous"] or selected.profiles != profiles:
         raise Problem("PROOF_INVALID", "Packet membership or audience differs from the verified selection.")
     expected = [dict(f, export=None) for f in receipt["files"]]
@@ -136,7 +164,10 @@ def delivery(receipt: dict) -> list[dict]:
     if receipt["files"] != expected:
         raise Problem("PROOF_INVALID", "Packet filenames or roles have changed.")
     by_export = {f["export"]: f for f in expected if f["export"]}
-    return [by_export[f.export] for f in selected.files]
+    ordered = [by_export[f.export] for f in selected.files]
+    for profile in selected.figures_from:
+        ordered.extend(f for f in expected if f["profile"] == profile and f["role"] == "artwork")
+    return ordered
 
 
 def _copy(root: Path, target: Path, item: dict) -> None:

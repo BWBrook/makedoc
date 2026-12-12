@@ -299,7 +299,8 @@ def cmd_profiles(args: argparse.Namespace) -> int:
         print(f"{marker} {name}  {description}".rstrip())
     for name, packet in packets(config).items():
         audience = "anonymous" if packet.anonymous else "author details permitted"
-        print(f"Packet {name} ({audience})  " + ", ".join(file.export for file in packet.files))
+        art = ["figures from " + p for p in packet.figures_from]
+        print(f"Packet {name} ({audience})  " + ", ".join([*(file.export for file in packet.files), *art]))
     return 0
 
 

@@ -296,6 +296,27 @@ This works offline, even if the project has moved or you have built a newer revi
 
 Packing does not record approval or submit anything. Only send the contents of the handover folder after the responsible author has reviewed them.
 
+### Supply original artwork
+
+A top-level figure can name a separate local file relative to its source.
+
+```markdown
+![Survey sites.](sites.pdf){#fig-map delivery="sites.tif" fig-alt="Survey sites along two rivers."}
+```
+
+```yaml
+packets:
+  production:
+    anonymous: false
+    files:
+      - {profile: production, format: docx, as: article.docx}
+    figures_from: [production]
+```
+
+For each listed profile, provide one numbered figure with a unique ID per delivery file. The verified packet includes exactly the supplied files under names such as `Fig1.tif` or `FigS1.pdf`. Compare the artwork and labels in the proof. A Word preview is never substituted. Inspect the actual files for scientific equivalence and journal specifications.
+
+Makedoc checks single-image TIFF, JPEG and PNG, single-page PDF, or an EPS header with an explicit numeric bounding box. EPS content needs a separate reader. The blind check withholds clearance for separate PDF or EPS artwork. Use a raster with inspectable metadata for anonymous delivery. See the [synthetic production example](testbed/study/README.md).
+
 ## Development
 
 ```bash

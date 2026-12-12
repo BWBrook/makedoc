@@ -15,3 +15,11 @@ After reading those files run `uv run makedoc pack review --from testbed/build/r
 The authored article and blind article share `article.md`. Expect 42 gauges, a 29 mm difference, Table 1, Eq. 1, Fig. 1 and a plain-text Fig. S1 reference. The single supplement figure is Fig. S1. The two-page brief has a graphical abstract without a figure number. The two Markdown sources using `rain.png` have different descriptions. No claim identifier should print.
 
 The small PNGs were generated from the included SVGs using `rsvg-convert -w 1980 rain.svg -o rain.png` and the same command for `coverage.svg`. They are committed so a build needs no drawing tool. Replacing the PNG under the same name is a deliberate test of revision comparisons.
+
+## Separate artwork
+
+Use `uv run makedoc verify -c testbed/settings/destinations.yaml --packet production --proof testbed/build/reading/art`. Check the local gallery against the two original PNGs and the two TIFFs in `art/`. Packing this proof must deliver `article.docx`, `Fig1.tif` (rainfall) and `Fig2.tif` (gauge coverage). The tables remain editable.
+
+These TIFFs are explicit alternate exports of the supplied synthetic artwork. To reproduce each one from this directory run `magick rain.png -alpha off -strip -units PixelsPerInch -density 360 -compress LZW art/rain.tif` and similarly for `coverage.png`. No ImageMagick installation is required to build the paper.
+
+The example uses the file naming and separate artwork pattern in the [PLOS ONE figure instructions](https://journals.plos.org/plosone/s/figures), checked 12 December 2026. It tests the machinery, without claiming journal compliance. Inspect the source of each production image, fonts, resolution, dimensions, file size, colour and meaning against the instructions in force for your paper.

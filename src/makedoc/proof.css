@@ -41,6 +41,7 @@ summary small{margin-left:.5rem;font-weight:normal}
 details[open]>summary{margin-bottom:1rem}
 .grid,.pair{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid>.panel{margin:0}
+.production{grid-column:1/-1}
 .pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:1rem}
 .pages img{border:1px solid var(--rule);margin-bottom:.4rem}
 .pages a{text-align:center;font-size:.9rem}

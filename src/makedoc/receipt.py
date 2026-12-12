@@ -103,6 +103,17 @@ def _validate_checks(receipt: dict, details: dict) -> None:
             if hashes[0] != receipt["config_sha256"] or not all(HEX.fullmatch(h) for h in hashes):
                 raise ValueError
             doc = details["profiles"][name]
+            art = [f for f in receipt["files"] if f["profile"] == name and f["role"] == "artwork"]
+            expected = doc["measurements"].get("delivery", [])
+            if len(art) != len(expected):
+                raise ValueError
+            for member, info in zip(art, expected, strict=True):
+                if (any(member[k] != v for k, v in info.items()) or member["sha256"] not in hashes
+                        or doc["labels"][member["id"]]["number"] != member["number"]):
+                    raise ValueError
+                original, = [i["delivery"] for i in doc["items"] if i["kind"] == "image" and i["id"] == member["id"]]
+                if any(original[k] != v for k, v in info.items()):
+                    raise ValueError
             coverage = receipt["coverage"][name]
             if coverage != doc["measurements"]["coverage"] or set(coverage) != {"pdf", "docx"}:
                 raise ValueError

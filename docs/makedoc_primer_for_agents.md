@@ -329,6 +329,8 @@ Run `makedoc profiles` to confirm named packets. A packet declares `anonymous: t
 
 Use `makedoc pack review --from proofs/r2 --out handoff/r2` with the exact approved proof path and a new destination. Confirm the printed fingerprint and delivery hashes. An older proof deliberately exports that older revision. Never regenerate the files while preparing a handover. Keep proofs, logs and manifests private.
 
+For separate art, add `delivery="sites.tif"` to a numbered image with a stable ID and include its profile in the packet's `figures_from`. Inspect the supplied images alongside the proof and hand over only the explicitly mapped originals. Compare dimensions, units and numbers by eye. EPS validation covers the header and bounding box. Separate PDF and EPS are ineligible for blind delivery.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.

@@ -32,7 +32,9 @@ from .manifest import InputFile, build_provenance, manifest_path, profile_inputs
 from .markup import source_differences
 from .markdown_scan import scan_markdown_lines
 from .outputs import check_destinations, destinations, publish, staging_directory
+from .packet import packets
 from .prepare import prepare_markdown, structure_metadata
+from .production import Asset, assets, dimensions
 from .profile import Profile, load_config
 from .references import dependencies, expand, import_labels
 from .refs import citation_evidence, load_bibliography
@@ -342,6 +344,7 @@ class _Job:
     rasters: dict[Path, Path]
     inventory: Inventory
     library: dict[str, dict] = field(default_factory=dict)
+    artwork: list[Asset] = field(default_factory=list)
     table_reviews: list[str] = field(default_factory=list)
     tex_files: set[Path] = field(default_factory=set)
 
@@ -354,6 +357,7 @@ class _BuildInputs:
         self.config = config
         self.files = {config.path: config}
         self.bibliography = cache(load_bibliography)
+        self.art_dimensions = cache(dimensions)
         self.parent = cache(independent_parent)
         # A previous output can itself be corrupt. Diagnose the collision first.
         @cache
@@ -409,7 +413,7 @@ def _structure_finding(message: str, profile: Profile) -> Finding:
 
 def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | None, *,
              docx: bool, strict: bool, verify: bool, anonymous: bool, report: Report,
-             formats: tuple[str, ...] = FORMATS, packet: bool = False) -> _Job:
+             formats: tuple[str, ...] = FORMATS, packet: bool = False, supply: bool = False) -> _Job:
     work.mkdir()
     if anonymous and profile.author_metadata:
         raise Problem("ANONYMOUS_METADATA", "Anonymous submission: remove author_metadata from this profile.")
@@ -492,8 +496,13 @@ def _prepare(profile: Profile, batch: _BuildInputs, work: Path, keep: Path | Non
             finding = diagnostic(message, "resolve", profile.name)
             finding.source = str(path)
             report.add(finding)
+    artwork = assets(inventory, batch, anonymous) if supply else []
+    if artwork:
+        inputs.extend(a.file for a in artwork if a.file not in inputs)
+        report.measurements.setdefault(profile.name, {})["delivery"] = [a.observation() for a in artwork]
     rasters = _plan_rasters(document, images, work) if docx and not inventory.imports else {}
-    return _Job(profile, work, keep, inputs, warnings, list(images), rasters, inventory, library=library)
+    return _Job(profile, work, keep, inputs, warnings, list(images), rasters, inventory,
+                library=library, artwork=artwork)
 
 
 def _linked_document(job: _Job, labels: dict, docx: bool) -> None:
@@ -544,13 +553,14 @@ def check_resolved(profiles: list[Profile], config_file: InputFile, config: dict
     require_tools(())
     targets = destinations(profiles, FORMATS)
     batch = _BuildInputs(config_file, targets)
+    supply = {n for packet in packets(config).values() for n in packet.figures_from}
     jobs = []
     with tempfile.TemporaryDirectory(prefix="makedoc-check-") as temp:
         for index, profile in enumerate(expand(profiles, config, config_file.path)):
             report.profile = profile.name
             try:
                 job = _prepare(profile, batch, Path(temp) / str(index), None, docx=False, strict=True,
-                               verify=True, anonymous=False, report=report)
+                               verify=True, anonymous=False, report=report, supply=profile.name in supply)
                 jobs.append(job)
                 if report.results.get(profile.name) != "failed":
                     report.results[profile.name] = "ok" if profile.name in report.profiles else "indexed"
@@ -682,7 +692,8 @@ def build_profiles(
                     keep = keep / profile.name
                 job = _prepare(profile, batch, Path(temp) / str(index), keep,
                                docx=selected and "docx" in formats, strict=strict, verify=verify,
-                               anonymous=anonymous, report=report, formats=formats, packet=bool(proof and proof.packet))
+                               anonymous=anonymous, report=report, formats=formats, packet=bool(proof and proof.packet),
+                               supply=bool(proof and proof.packet and profile.name in proof.packet.figures_from))
                 if not selected and strict and job.warnings:
                     raise BuildError("\n".join(job.warnings))
                 jobs.append(job)
@@ -691,6 +702,8 @@ def build_profiles(
             if proof:
                 proof.prepare(list(_protected(jobs)))
             jobs = jobs[:len(profiles)]
+            if proof and proof.packet:
+                proof.packet.check_names([asset.filename for job in jobs for asset in job.artwork])
             failed = True
             try:
                 for job in jobs:

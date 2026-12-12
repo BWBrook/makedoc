@@ -179,10 +179,25 @@ def _figures(receipt: dict, docs: dict) -> str:
                         sizes.append(f'<div class="meta">{fmt} · {e(value)}</div>')
             label = item["label"] or "Unnumbered graphic"
             description = e(item["alt"]) or "No separate description supplied."
+            picture = _picture(item, item["text"])
+            if asset := item.get("delivery"):
+                member = next(f for f in receipt["files"] if f["role"] == "artwork"
+                              and f["profile"] == name and f["id"] == item["id"])
+                dimensions = " × ".join(str(x) for x in asset.get("pixels") or asset["page_pt"])
+                dimensions += " px" if "pixels" in asset else " pt"
+                if value := asset.get("dpi"):
+                    dimensions += " · " + " × ".join(f"{x:g}" for x in value) + " dpi"
+                supplied = (_picture(asset, "Supplied artwork") if asset["thumbnail"]
+                            else '<p class="muted">Open the supplied artwork separately.</p>')
+                picture = ('<div class="pair">' + _picture(item, "Manuscript source") + supplied + "</div>"
+                           f'<p>{link(member["path"], asset["filename"])} · {e(dimensions)}</p>'
+                           f'<p>{e(item["text"])}</p><p class="attention">Compare the data, labels and units '
+                           'in the two originals before sharing.</p>')
+            style = "panel production" if item.get("delivery") else "panel"
             rows.append(
-                f'<div class="panel"><div class="meta">{_location(receipt, name, doc, item)}</div>'
+                f'<div class="{style}"><div class="meta">{_location(receipt, name, doc, item)}</div>'
                 f'<h3>{e(label)} &nbsp; <small>{e(item["id"])}</small></h3>'
-                f'{_picture(item, item["text"])}<p><strong>Alternative text</strong> &nbsp; {description}</p>'
+                f'{picture}<p><strong>Alternative text</strong> &nbsp; {description}</p>'
                 f'{"".join(sizes)}</div>'
             )
     if not rows:

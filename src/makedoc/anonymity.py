@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from io import BytesIO
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -159,10 +159,10 @@ def _part(name: str) -> str:
     return "a DOCX package part"
 
 
-def _image(data: bytes) -> None:
-    location = "DOCX artwork metadata"
+def check_image_metadata(source: Path | BytesIO) -> None:
+    location = "delivery artwork metadata" if isinstance(source, Path) else "DOCX artwork metadata"
     try:
-        with Image.open(BytesIO(data), formats=("PNG", "TIFF", "JPEG", "GIF", "WEBP")) as image:
+        with Image.open(source, formats=("PNG", "TIFF", "JPEG", "GIF", "WEBP")) as image:
             exif = image.getexif()
             if any(exif.get(key) for key in (315, 33432, 34853, 40093, 42032, 42033)):
                 _reject(location, "an author, copyright, GPS or owner field")
@@ -175,7 +175,7 @@ def _image(data: bytes) -> None:
                     else:
                         _check_field(location, str(key), value)
     except (OSError, Image.DecompressionBombError, ET.ParseError) as exc:
-        raise Problem("ANONYMOUS_CONTENT", "Cannot inspect embedded DOCX artwork metadata. "
+        raise Problem("ANONYMOUS_CONTENT", f"Cannot inspect {location}. "
                       "Use inspectable PNG, JPEG or TIFF artwork for blind review.") from exc
 
 
@@ -193,7 +193,7 @@ def check_package(archive: ZipFile) -> None:
         if "embeddings/" in part or "vbaproject" in part or "activex/" in part:
             _reject(where, "an embedded object")
         if part.startswith("word/media/") or PurePosixPath(part).suffix in {".png", ".jpg", ".jpeg", ".tif", ".tiff"}:
-            _image(archive.read(name))
+            check_image_metadata(BytesIO(archive.read(name)))
             continue
         if not part.endswith((".xml", ".rels", ".vml")):
             _reject(where, "an unrecognised attachment")
