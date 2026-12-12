@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from .inventory import digest
 from .markup import raw_role
 from .outputs import fresh_directory
-from .preview import Gallery
+from .preview import Gallery, page_previews, require_previews
 from .receipt import SCHEMA, Snapshot, copy_member, fingerprint, load_snapshot, seal, write_json
 from .report import Problem, Report
 
@@ -119,9 +119,12 @@ def _index(job: _Job, manifest: dict, gallery: Gallery) -> dict:
 class Proof:
     target: Path
     previous: Snapshot | None = None
+    render_docx: bool = False
+    thumbnails: bool = False
     expected: str | None = None
 
     def prepare(self, protected: list[Path]) -> None:
+        require_previews(self.render_docx, self.thumbnails)
         if self.previous:
             prior = self.previous.root.resolve()
             for path in protected:
@@ -162,6 +165,7 @@ class Proof:
             "coverage": {n: report.measurements[n]["coverage"] for n in documents},
             "findings": [{"code": f.code, "profile": f.profile, "severity": f.severity} for f in report.findings],
         }
+        page_previews(root, receipt, documents, render_docx=self.render_docx, thumbnails=self.thumbnails)
         details = {"profiles": documents, "changes": [], "against": None}
         if self.previous:
             from .compare import compare

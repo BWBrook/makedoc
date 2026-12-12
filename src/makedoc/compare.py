@@ -193,6 +193,8 @@ def compare(root: Path, previous: Snapshot, receipt: dict, details: dict) -> lis
         add("toolchain", "Build tools changed")
     if earlier["packet"] != now["packet"] or earlier["anonymous"] != now["anonymous"]:
         add("membership", "Delivery list or identity policy changed")
+    if earlier.get("docx_renderer") and now.get("docx_renderer") and earlier["docx_renderer"] != now["docx_renderer"]:
+        add("toolchain", "DOCX preview renderer changed", earlier["docx_renderer"], now["docx_renderer"])
     def roles(proof, profile):
         return {(f["role"], f.get("id", ""), f["format"]): (f["filename"], f["export"])
                 for f in proof["files"] if f["profile"] == profile}
@@ -221,6 +223,9 @@ def compare(root: Path, previous: Snapshot, receipt: dict, details: dict) -> lis
             keys = sorted(k for k in set(old["settings"]) | set(new["settings"])
                           if old["settings"].get(k) != new["settings"].get(k))
             add("layout", "Profile settings changed · " + ", ".join(keys))
+        a, b = [doc.get("previews", {}).get("docx", {}).get("pages") for doc in (old, new)]
+        if a and b and a != b:
+            add("layout", "LibreOffice preview pages", a, b)
         for key, label in (("pdf_pages", "PDF pages"), ("abstract_words", "Abstract words")):
             a, b = old["measurements"].get(key), new["measurements"].get(key)
             if a != b:

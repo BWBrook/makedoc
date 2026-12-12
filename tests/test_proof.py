@@ -231,3 +231,65 @@ def test_identity_and_output_roles_count_even_with_no_new_text(tmp_path, proof_c
     changes = compare(tmp_path, old, receipt, old.details)
     assert [c["kind"] for c in changes] == ["toolchain", "membership"]
     assert changes[-1]["after"].endswith("article.pdf")
+
+
+@pytest.mark.parametrize("flag,absent", [
+    ("--render-docx", {"soffice", "libreoffice"}), ("--thumbnails", {"pdftoppm"}),
+])
+def test_explicit_preview_needs_tool_and_proof(tmp_path, monkeypatch, flag, absent, capsys):
+    manuscript(tmp_path, "# A document")
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: None if name in absent else real(name))
+    command = ["verify", "-c", str(tmp_path / "build.yaml"), flag, "--json"]
+    assert main(command) == 1
+    assert "requires --proof" in json.loads(capsys.readouterr().out)["findings"][0]["message"]
+    assert main([*command, "--proof", str(tmp_path / "new")]) == 1
+    issue = json.loads(capsys.readouterr().out)["findings"][0]
+    assert issue["code"] == "PREVIEW_TOOL" and flag in issue["remedy"]
+    assert not (tmp_path / "new").exists()
+
+
+@needs_pdf
+@pytest.mark.skipif(not shutil.which("pdftoppm"), reason="needs Poppler")
+@pytest.mark.parametrize("office", [False, True])
+def test_page_previews_are_private_and_bound(tmp_path, proof_copy, office):
+    if office and not (shutil.which("soffice") or shutil.which("libreoffice")):
+        pytest.skip("needs LibreOffice")
+    target = tmp_path / "pages"
+    cmd = ["verify", "-c", str(proof_copy.parents[1] / "build.yaml"), "--proof", str(target),
+           "--against", str(proof_copy), "--thumbnails"]
+    assert main([*cmd, *(["--render-docx"] if office else [])]) == 0
+    result = load_snapshot(target)
+    previews = result.details["profiles"]["p"]["previews"]
+    assert set(previews) == ({"pdf", "docx"} if office else {"pdf"})
+    assert not result.details["changes"]
+    assert len(result.receipt["files"]) == 2
+    for view in previews.values():
+        assert len(view["thumbnails"]) == view["pages"] == 1
+        assert (target / view["thumbnails"][0]).read_bytes().startswith(b"\x89PNG")
+    assert_links(target)
+    if office:
+        assert result.receipt["docx_renderer"].startswith("LibreOffice ")
+        assert (target / previews["docx"]["path"]).read_bytes().startswith(b"%PDF")
+        assert "Open the original files in Word" in (target / "index.html").read_text()
+    path = target / previews["pdf"]["thumbnails"][0]
+    path.chmod(0o600)
+    path.write_bytes(b"bad image")
+    with pytest.raises(ValueError, match="reviewed bytes"):
+        load_snapshot(target)
+
+
+def test_office_profile_is_disposable_and_missing_output_fails(tmp_path, monkeypatch):
+    from makedoc import preview
+
+    calls = []
+    def fake(command, *args):
+        calls.append(command)
+        return "LibreOffice 24.8"
+
+    monkeypatch.setattr(preview, "_run", fake)
+    with pytest.raises(ValueError, match="no preview"):
+        preview._office(tmp_path, "office", [{"path": "files/001-paper.docx", "format": "docx"}])
+    assert calls[0][1] == calls[1][1] and calls[1][1].startswith("-env:UserInstallation=file:")
+    assert "--headless" in calls[1] and "--convert-to" in calls[1]
+    assert not Path(calls[1][calls[1].index("--outdir") + 1]).exists()

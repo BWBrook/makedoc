@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add optional page thumbnails and private LibreOffice previews of DOCX files. Report renderer identity and preview pagination separately.
+
 - Compare an intact previous proof with `verify --proof DIR --against PREVIOUS`. Show changed values, artwork, labels, cited works, text, membership and layout separately.
 
 - Show per-use artwork, alt text and measured placement in an offline proof. Give uncertain passages a short excerpt or origin.

@@ -36,13 +36,17 @@ def _location(receipt: dict, name: str, doc: dict, item: dict) -> str:
     return " · ".join(parts)
 
 
-def _file(receipt: dict, name: str, fmt: str) -> str:
+def _file(receipt: dict, name: str, fmt: str, doc: dict) -> str:
     f = _member(receipt, name, fmt)
     size = f"{f['size_bytes'] / 1024:,.0f} KB"
     pages = (" · 1 page" if f["pages"] == 1 else f" · {f['pages']} pages") if f["pages"] else ""
     title = f["export"] or f["filename"]
+    preview = ""
+    if fmt == "docx" and (view := doc.get("previews", {}).get("docx")):
+        label = "1 page" if view["pages"] == 1 else f'{view["pages"]} pages'
+        preview = link(view["path"], f"LibreOffice preview ({label})")
     return (f'<div>{link(f["path"], title, button=True)}'
-            f'<div class="meta">{fmt.upper()} · {size}{pages}</div>'
+            f'<div class="meta">{fmt.upper()} · {size}{pages}</div>{preview}'
             f'<details><summary>SHA-256</summary><span class="hash">{e(f["sha256"])}</span></details></div>')
 
 
@@ -60,9 +64,31 @@ def _documents(receipt: dict, docs: dict) -> str:
         rows.append(
             f'<div class="row"><div><span class="eyebrow">{e(name)}</span>'
             f'<h3>{e(doc["title"] or "Untitled document")}</h3><small>{" · ".join(tags)}</small></div>'
-            f'{_file(receipt, name, "pdf")}{_file(receipt, name, "docx")}</div>'
+            f'{_file(receipt, name, "pdf", doc)}{_file(receipt, name, "docx", doc)}</div>'
         )
-    return '<section id="files"><h2>Verified copies</h2><div class="panel">' + "".join(rows) + "</div></section>"
+    note = ""
+    if version := receipt.get("docx_renderer"):
+        note = (f'<p class="muted">{e(" ".join(version.split()[:2]))} rendered the DOCX previews. '
+                'Open the original files in Word to check final line and page breaks.</p>')
+    return '<section id="files"><h2>Verified copies</h2>' + note + '<div class="panel">' + "".join(rows) + "</div></section>"
+
+
+def _pages(docs: dict) -> str:
+    rows = []
+    for name, doc in docs.items():
+        for fmt, preview in doc.get("previews", {}).items():
+            if not preview.get("thumbnails"):
+                continue
+            title = "PDF" if fmt == "pdf" else "DOCX · LibreOffice"
+            pages = []
+            for page, path in enumerate(preview["thumbnails"], 1):
+                label = f"{name} {title}, page {page}"
+                pages.append(f'<a href="{e(preview["path"])}#page={page}">'
+                             f'<img src="{e(path)}" loading="lazy" alt="{e(label)}">Page {page}</a>')
+            count = "1 page" if len(pages) == 1 else f"{len(pages)} pages"
+            rows.append(f'<details class="card"><summary>{e(name)} · {title} <small>{count}</small>'
+                        f'</summary><div class="pages">{"".join(pages)}</div></details>')
+    return '<section id="pages"><h2>Page previews</h2>' + "".join(rows) + "</section>" if rows else ""
 
 
 def _attention(receipt: dict, docs: dict) -> str:
@@ -253,9 +279,12 @@ def render(receipt: dict, details: dict) -> str:
     byline = f"{date} · {revision}" if revision else date
     art, claims = _figures(receipt, docs), _claims(receipt, docs)
     changes = _changes(receipt, details)
+    pages = _pages(docs)
     reading = "Revision review" if changes else "Full reading"
     comparison = link("#changes", "Changes") if changes else ""
     nav = link("#art", "Artwork") if art else ""
+    if pages:
+        nav = link("#pages", "Pages") + nav
     if claims:
         nav += link("#claims", "Claims")
     blind = ("<p>Check acknowledgements, self-references, figures and repository links for identity clues. "
@@ -271,5 +300,5 @@ def render(receipt: dict, details: dict) -> str:
 <h1>{e(title)}</h1><div class="flex"><p>{reading} · {profiles} · {count} verified files</p>
 <span class="num">{e(receipt["fingerprint"][:12])}</span></div></header>
 <aside class="notice"><h3>Read these copies before sharing</h3><p>Review each document in full. Check the figures, captions, equations and page breaks. Keep this folder private.</p>{blind}</aside>
-{changes}{_documents(receipt, docs)}{_attention(receipt, docs)}{art}{claims}{_evidence(receipt, docs)}
+{changes}{_documents(receipt, docs)}{_attention(receipt, docs)}{pages}{art}{claims}{_evidence(receipt, docs)}
 </main><footer class="flex">Private working copy · {e(date)} UTC<a href="#top">Back to top ↑</a></footer></body></html>"""

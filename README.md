@@ -263,6 +263,8 @@ Open `proofs/r2/index.html`. The first panel groups shared edits and links chang
 
 The comparison uses stable object IDs, paragraph fingerprints, selected CSL records, settings and output observations. It ignores container timestamps. It can miss changes in appearance or suggest a pairing between similar passages. Read the documents alongside the comparison.
 
+Add `--thumbnails` for clickable PDF pages, `--render-docx` for a local LibreOffice reading copy of each DOCX, or both for both sets of pages. These flags require `--proof`. Install Poppler for thumbnails and put LibreOffice’s `soffice` on PATH for DOCX previews. A requested conversion that fails stops publication. Original Word files stay unchanged. Check page breaks in the target word processor.
+
 ## Development
 
 ```bash
