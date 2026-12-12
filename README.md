@@ -191,6 +191,10 @@ Use `check --json`, `build --json` or `verify --json` for a single JSON object o
 
 Findings carry a code such as `CITATION_UNKNOWN` or `PDF_PAGE_LIMIT`, a severity, phase and profile. Locations, format and page are null when unknown. Locations in Markdown are one-based. Anonymous mode limits identifying details. All reports are private, including their filenames.
 
+## Automatic references
+
+Give each figure a stable ID. `[](#fig-map){.xref}` prints the current linked label, such as “Fig. 2”. Write `Fig. [](#fig-map){.number}a` for “Fig. 2a”. Both forms follow source order and the existing `-s1` supplementary convention. The link text must be empty and its target unambiguous and numbered. Handwritten labels remain supported. Keep `@` for bibliography keys. Rebuild after editing the source to refresh the printed numbers.
+
 ## Development
 
 ```bash

@@ -70,6 +70,7 @@ def diagnostic(message: str, phase: str, profile: str | None, severity: str = "e
         ("Input changed", "INPUT_CHANGED"), ("Image file not found", "IMAGE_MISSING"),
         ("PNG", "IMAGE_PNG"), ("PDF image", "IMAGE_PDF"), ("figure target", "FIGURE_TARGET"),
         ("link target", "LINK_TARGET"),
+        ("numbered target", "REFERENCE_TARGET"), ("ambiguous target", "REFERENCE_AMBIGUOUS"),
         ("figure link", "FIGURE_NUMBER"), ("figures are labelled", "FIGURE_NUMBER"),
         ("Overfull", "TEX_OVERFLOW"), ("Pandoc failed", "PANDOC_FAILED"),
         ("Verification failed", "OUTPUT_INVALID"), ("bibliography", "BIBLIOGRAPHY"),

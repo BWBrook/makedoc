@@ -22,10 +22,10 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def inline_text(node: object, *, prose: bool = False) -> str:
+def inline_text(node: object, *, prose: bool = False, unlabelled: bool = False) -> str:
     """Visible text or the subset counted in a word budget. Never stringify attributes."""
     if isinstance(node, list):
-        return "".join(inline_text(n, prose=prose) for n in node)
+        return "".join(inline_text(n, prose=prose, unlabelled=unlabelled) for n in node)
     if not isinstance(node, dict):
         return ""
     kind, c = node.get("t"), node.get("c")
@@ -39,9 +39,11 @@ def inline_text(node: object, *, prose: bool = False) -> str:
         return " "
     if kind in ("Math", "Code"):
         return c[1]
+    if unlabelled and kind == "Link" and {"xref", "number"}.intersection(c[0][1]):
+        return ""
     if kind in ("Link", "Span", "Quoted", "Cite"):
         c = c[1]
-    return inline_text(c, prose=prose)
+    return inline_text(c, prose=prose, unlabelled=unlabelled)
 
 
 def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
@@ -63,13 +65,15 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
         kind, c = node.get("t"), node.get("c")
         if kind == "Header":
             section = c[1][0]
-            add("heading", inline_text(c[2]), id=section, level=c[0])
+            add("heading", inline_text(c[2]), id=section, level=c[0],
+                unlabelled=inline_text(c[2], unlabelled=True))
             visit(c[2])
             return
         if kind in ("Para", "Plain"):
             text = inline_text(c).strip()
             if text:
-                add("paragraph", text, context=context, prose=inline_text(c, prose=True).strip())
+                add("paragraph", text, context=context, prose=inline_text(c, prose=True).strip(),
+                    unlabelled=inline_text(c, unlabelled=True).strip())
         elif kind == "Note":
             add("note")
             visit(c, context="note")
@@ -91,6 +95,7 @@ def _observations(blocks: list, ordinals: list[int]) -> list[dict]:
             attr, caption, (path, _) = c
             attrs = dict(attr[2])
             add("image", inline_text(caption), id=attr[0] or owner, path=path,
+                unlabelled=inline_text(caption, unlabelled=True),
                 alt=attrs.get("fig-alt", ""), width=attrs.get("width", ""), context=context)
             visit(caption, context="caption")
             return
@@ -123,6 +128,7 @@ class Inventory:
     figures: list[dict]
     items: list[dict] = field(default_factory=list)
     planned: list[dict] = field(default_factory=list)
+    labels: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
     def take(cls, document: dict) -> Inventory:
@@ -132,7 +138,7 @@ class Inventory:
         data = json.loads(record["c"]["index"]["c"])
         if data.get("schema") != 1:
             raise ValueError("Unexpected document inventory version.")
-        result = cls(data["figures"])
+        result = cls(data["figures"], labels=data.get("labels") or {})
         if "sources" in data:
             result.items = _observations(record["c"]["before"]["c"], data["sources"])
             figures = {(f["path"], f["id"]) for f in result.figures}
@@ -162,15 +168,15 @@ class Inventory:
                 elif kind == "link":
                     yield kind, item["target"]
                 elif kind in ("citation", "heading", "math", "code", "note", "table", "paragraph"):
-                    yield kind, item["text"]
+                    yield kind, item.get("unlabelled", item["text"])
 
         missing = Counter(tokens(self.items)) - Counter(tokens(self.planned))
         if missing:
             kind, value = next(iter(missing))
             raise Problem("ARRANGEMENT_LOSS", f"Missing {kind} after arrangement: {value[:100]}")
         # The image alt alone cannot satisfy a visible caption.
-        visible = [item["text"] for item in self.planned if item["kind"] == "paragraph"]
-        captions = Counter(item["text"] for item in self.items if item.get("arranged") and item["text"])
+        visible = [item["unlabelled"] for item in self.planned if item["kind"] == "paragraph"]
+        captions = Counter(item["unlabelled"] for item in self.items if item.get("arranged") and item["unlabelled"])
         for caption, count in captions.items():
             if sum(text.endswith(caption) for text in visible) < count:
                 raise Problem("ARRANGEMENT_LOSS", f"Missing visible caption after arrangement: {caption[:100]}")

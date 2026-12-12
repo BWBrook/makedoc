@@ -458,10 +458,47 @@ local function place_figures(blocks, figures, config)
   return blocks
 end
 
+-- Author-written references stay intact. Only an empty explicitly marked link
+-- requests a generated label. Citation keys keep their own namespace.
+local function automatic(link)
+  return link.classes:includes("xref") or link.classes:includes("number")
+end
+
+local function reference_error(message)
+  if preflight then warn(message) else fail(message) end
+end
+
+local function resolve_reference(link, objects, ids)
+  if not automatic(link) then return nil end
+  if link.classes:includes("xref") and link.classes:includes("number") then
+    return reference_error("Choose one reference form, .xref or .number.")
+  end
+  if #link.content > 0 then
+    return reference_error("Automatic links must have empty text: " .. link.target)
+  end
+  if not link.target:match("^#.+") then
+    return reference_error("An automatic link needs a #target: " .. link.target)
+  end
+  if link.attributes.from then
+    return reference_error("Undeclared profile import: " .. link.attributes.from)
+  end
+  local id = percent_decode(link.target:sub(2))
+  local object = objects[id]
+  if not object then
+    return reference_error("missing numbered target #" .. id)
+  elseif object.label == "" then
+    return reference_error("Automatic link to an unnumbered target #" .. id)
+  elseif ids[id] ~= 1 or object.ambiguous then
+    return reference_error("Automatic link to an ambiguous target #" .. id)
+  end
+  link.content = words(link.classes:includes("number") and object.number or object.label)
+  return link
+end
+
 -- Authors may link just the number or the full label. Descriptive links and panel
 -- references are free text, so leave those alone.
-local function check_figure_links(doc, figures)
-  local labels, numbers, ids, seen = {}, {}, {}, {}
+local function check_figure_links(doc, figures, inventory)
+  local labels, numbers, ids, seen, objects = {}, {}, {}, {}, {}
   local function report(message)
     if not seen[message] then
       warn(message)
@@ -473,19 +510,25 @@ local function check_figure_links(doc, figures)
     if id ~= "" then
       if labels[id] then report("multiple figures have the same target #" .. id) end
       labels[id] = label
+      objects[id] = { id = id, kind = "figure", label = label:gsub("%.$", ""),
+                      number = label:match("^Fig%. (.+)%.$") or "", ambiguous = objects[id] ~= nil }
     end
     if label ~= "" then
       if numbers[label] then report("multiple figures are labelled " .. label) end
-      numbers[label] = true
+      numbers[label] = (numbers[label] or 0) + 1
     end
   end
   local function target(element)
-    if element.identifier then ids[element.identifier] = true end
+    if element.identifier and element.identifier ~= "" then
+      ids[element.identifier] = (ids[element.identifier] or 0) + 1
+    end
   end
-  local links = {}
+  local links, requested = {}, false
   doc:walk({ Block = target, Inline = function(element)
     target(element)
-    if element.t == "Link" and element.target:sub(1, 1) == "#" then
+    if element.t == "Link" and automatic(element) then
+      requested = true
+    elseif element.t == "Link" and element.target:sub(1, 1) == "#" then
       table.insert(links, element)
     end
   end })
@@ -505,6 +548,14 @@ local function check_figure_links(doc, figures)
       report("missing link target #" .. id)
     end
   end
+  for id, object in pairs(objects) do
+    object.ambiguous = object.ambiguous or ids[id] ~= 1 or (numbers[labels[id]] or 0) > 1
+  end
+  inventory.labels = objects
+  if requested then
+    return doc:walk({ Link = function(link) return resolve_reference(link, objects, ids) end })
+  end
+  return doc
 end
 
 -- Sections ----------------------------------------------------------------------------
@@ -613,7 +664,7 @@ function Pandoc(doc)
   blocks = arrange_sections(blocks, config.references_new_page)
   blocks = place_figures(blocks, figures, config)
   local result = pandoc.Pandoc(blocks, metadata.meta)
-  check_figure_links(result, figures)
+  result = check_figure_links(result, figures, inventory)
   for _, figure in ipairs(figures) do
     inventory.figures:insert({ id = figure.id, path = figure.image.src, label = figure.label })
   end

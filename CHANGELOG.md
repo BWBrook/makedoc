@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Generate local figure references from empty `.xref` and `.number` links. Preserve manual references and the citation namespace. Reject missing, ambiguous or unnumbered automatic targets.
+
 - Add `check --resolved` to report parsed link, citation and image problems together before rendering. Add `show --origins` and profile-aware `doctor` with font, conversion and optional preview checks.
 
 - In verification, capture a private source inventory before arranging the document. Check occurrences of paragraphs, figures, visible captions, links, citations, equations, headings, notes, code blocks and tables before rendering.

@@ -285,6 +285,10 @@ Set `limits: {max_pdf_pages: 2}` on the brief. `build --pdf` and `verify` check 
 
 Use `--json` on check, build or verify for a versioned result. Read `findings` for source locations and remedies. Check exit status, `not_run` and `installed` before using outputs. A staged profile can belong to a failed batch. Keep the report private.
 
+### Automatic references
+
+Prefer `[](#fig-map){.xref}` for a full label or `Fig. [](#fig-map){.number}a` for a panel. Keep the brackets empty. The published labels follow source order on rebuild. Handwritten references stay as written.
+
 ## 10. Reporting a makedoc problem
 
 Separate the two cases before changing anything. A malformed table, an unknown citation key or a missing figure is the manuscript's problem: fix it in the manuscript repository. Wrong figure order, a broken link that the sources define correctly, bad DOCX layout or a crash is makedoc's problem: report it at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile, and do not work around it silently in the manuscript repository.
