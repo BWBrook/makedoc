@@ -1,16 +1,21 @@
-# Migrating a manuscript repository from makedoc v1 to v2
+# Migrating a manuscript repository
 
-This is for an agent or person whose repository builds with makedoc v1, the Makefile-driven tool at `~/work/makedoc`. It lists every change that can break a v1 setup and the exact replacement.
+## Moving from v2 to v3
 
-**You are on v1 if** your repository runs `make -C <makedoc checkout> CONFIG=... all`, or has a `makedoc.lock.json`, or passes `PROFILE_CACHE_DIR` or `PDF_ENGINE_OUTPUT_DIR`.
+A manuscript pinned to an older release keeps using it. Version 3 preserves the familiar commands and file names, but some rendering defaults and checks change. You can adopt automatic labels, limits, proofs and packets separately.
 
-Nothing forces the move. v1 is frozen at the tag `v1.0.0`; a repository pinned to it keeps building as long as a checkout of that tag exists. New features and fixes land only in v2.
+1. Keep a copy of the PDFs, DOCX files and manifests from the current pin. Work in a disposable copy of the paper. Confirm its output paths point into that copy before building.
+2. Use the candidate command below against the existing profiles. Compare titles, authors, references, numbering, figures, table breaks and page counts. Review any render or verification failure in its own right.
+3. When the owner accepts the copies, replace `@v2.0.1` with `@v3.0.0` in the manuscript's pinned command. If an essential layout depends on a personal template, stay on the older pin until it can be specified explicitly.
 
-## Moving from 2.0.1 to the development checkout
+```bash
+uvx --from git+https://github.com/BWBrook/makedoc@v3.0.0 makedoc check --all --resolved
+uvx --from git+https://github.com/BWBrook/makedoc@v3.0.0 makedoc verify --all --proof proofs/upgrade
+```
 
-The existing command and output names are unchanged. Test `makedoc verify --all` with the development checkout and inspect the new files before moving a pin.
+Read `proofs/upgrade/index.html` privately. Keep `/proofs/` and `/handoff/` out of Git. Use [named packets](README.md#proofs-and-packets) to select exact files for an audience. An ordinary proof made with `--all` is for inspection only.
 
-| Previously accepted | Required correction |
+| Earlier setup or symptom | Required correction |
 | --- | --- |
 | `makedoc init` with a symlink as the destination or a template subfolder | Run `makedoc init` from the real destination directory. Use ordinary subfolders for `text/`, `settings/` and `references/`. |
 | `[Table 2](#tbl-sites)` pointing to the first explicitly numbered table | Update it to `[](#tbl-sites){.xref}` or `[Table 1](#tbl-sites)`. A stale numeric link fails a strict build. |
@@ -18,10 +23,11 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 | `verify --anonymous` with `imports: {supplement: authored_si}` and identifying author metadata | Use `imports: {supplement: blind_si}` and set `author_metadata: ""` in that supplement. Remove visible edits and contact details in both sources before anonymous verification. |
 | `The estimate is \textbf{12}.` in a strict two-format build, or `{++12++}` in a clean copy | Write `The estimate is **12**.` for both formats and accept or reject the source edit. Use `review_markup: {enabled: true}` to keep visible edits in a review build. |
 | `# Supplementary information` followed by `## Our study` when both should appear in the Word title | Change the second heading to `## Our study {.subtitle}`. The PDF and Word title will be “Supplementary information — Our study”. Leave ordinary section headings alone. |
+| An existing link using `.xref` or `.number` for custom styling | Rename the style, for example to `.cross-link`. Use `[](#fig-sites){.xref}` for automatic labels. |
 | A div with class `.numbered` used only for styling | Rename the styling class to `.study-item`. Use `.numbered` only on a supported top-level object. |
 | Personal `reference.docx` or `templates/default.latex` in Pandoc’s data directory | Set supported options explicitly in the profile, for example `fonts: {main: Charter}` for PDF or `line_spacing: 1.5`. Add deliberate PDF preamble settings in `header-includes`. Stay on the old pin if a required custom template has no equivalent. |
 | `![Sites](sites.pdf){#fig-map}` where the file has two pages | Export one intentional composite, or write `![North](north.pdf){#fig-north}` and `![South](south.pdf){#fig-south}` and update their links. |
-| Authored `makedoc-inventory` metadata | Rename it to `study-inventory`. Both `makedoc-inventory` and `makedoc-imports` are reserved for private filter data. |
+| Authored `makedoc-inventory` metadata | Rename the field to `study-inventory`. Both `makedoc-inventory` and `makedoc-imports` are reserved for private filter data. |
 | Document includes custom Letter pages under `margins: {paper_size: a4}` | For an all-Letter document use `margins: {paper_size: letter}`. Otherwise remove the override and keep A4 throughout. |
 | Two `manuscript_sources:` entries in one mapping | Combine them in one list. A single override of `<<: *common` is still fine. |
 | `corresponding: "false"` | Use `corresponding: false`. Review addresses in previous documents because the quoted string was truthy. |
@@ -38,14 +44,20 @@ The existing command and output names are unchanged. Test `makedoc verify --all`
 
 For blinded submission, replace a manual check of the author block alone with `makedoc verify -p blind --anonymous` and visual review of both files. Standard builds continue to allow authored metadata. DOCX pagination can change because drawings now fit both dimensions, paired captions stay attached where possible, and `line_numbering: section` inserts continuous sections at level-one headings. DOCX line numbering starts at 1. The PDF spacing presets are unchanged.
 
-## What does not change
+## Moving from v1 to v2
+
+The following historical guide uses the v2 pin. Follow it first for a v1 repository, then apply the v3 notes above. Releases `v1.0.0` and `v2.0.1` remain available.
+
+**You are on v1 if** your repository runs `make -C <makedoc checkout> CONFIG=... all`, or has a `makedoc.lock.json`, or passes `PROFILE_CACHE_DIR` or `PDF_ENGINE_OUTPUT_DIR`.
+
+### What does not change
 
 - The profile YAML. Every v1 key keeps its name, values and meaning, except the two removed keys and the `output_dir: dist` case below.
 - Manuscript Markdown conventions: `<div id="authors"></div>`, the `References` heading, figure lines with `{#fig-id width=..}`, `-s1` supplementary ids, citation syntax, review markup tokens.
 - `authors.yaml` and the bibliography format.
 - Output file names: `<output_stem>.pdf`, `<output_stem>.docx`, `<output_stem>_build_manifest.json` in `output_dir`.
 
-## Steps
+### Steps
 
 1. **Replace the Make calls** with the `makedoc` command (table below).
 2. **Delete the workarounds** v1 needed (list below).
@@ -53,7 +65,7 @@ For blinded submission, replace a manual check of the author block alone with `m
 4. **Run `makedoc build --all`** and read the warnings. v1 hid them; v2 prints them. A build that now fails on a missing glyph was silently dropping that character before.
 5. **Look at the PDFs.** Pagination is unchanged for most text, but characters that used to vanish now take space. Figure pages do change: each figure has one label, its caption and image stay on one page, and with line numbering on every caption line is numbered, so line numbers after the first figure can differ from v1 by a few.
 
-## Command map
+### Command map
 
 `MAKEDOC` below stands for however you invoke v2, normally:
 
@@ -87,7 +99,7 @@ MAKEDOC := uvx --from git+https://github.com/BWBrook/makedoc@v2.0.1 makedoc
 
 `-c` defaults to `settings/build.yaml` relative to the current directory, so from the directory that holds `settings/` the flag can be omitted.
 
-## Workarounds to delete
+### Workarounds to delete
 
 | v1 workaround | Why v2 does not need it |
 | --- | --- |
@@ -102,7 +114,7 @@ MAKEDOC := uvx --from git+https://github.com/BWBrook/makedoc@v2.0.1 makedoc
 | A wrapper that hid Pandoc's `Figure N:` caption on figure pages | makedoc prints one label per figure (`Fig. 1. Caption`). |
 | A script that repairs DOCX page size, margins, page numbers or metadata | makedoc applies the profile's layout to the DOCX. Keep a script only for styling makedoc does not offer, and say so in a comment. |
 
-## Config changes
+### Config changes
 
 | v1 | v2 |
 | --- | --- |
@@ -118,7 +130,7 @@ MAKEDOC := uvx --from git+https://github.com/BWBrook/makedoc@v2.0.1 makedoc
 
 Outputs that v1 wrote under the makedoc checkout's `dist/<name>/` stay there. Nothing reads them; delete them when the repository has moved.
 
-## Behaviour changes
+### Behaviour changes
 
 - **Warnings are shown.** Pandoc and LaTeX warnings print as `warning [profile]: ...` and are stored in the manifest. `--strict` makes them fail.
 - **Missing glyphs fail the PDF build** instead of producing a PDF with characters absent.
@@ -154,21 +166,21 @@ Outputs that v1 wrote under the makedoc checkout's `dist/<name>/` stay there. No
   | — | `warnings`: the build's warnings |
 - **`make check` no longer exists as one step.** `makedoc check` does not build; run `makedoc build` after it.
 
-## Post-processing the DOCX
+### Post-processing the DOCX
 
 The manifest is written during the build, so its DOCX hash describes the file makedoc produced. If the repository then runs its own formatter or sanitiser over the DOCX, record the final file's hash in the repository's own provenance; makedoc does not re-hash.
 
-## Intermediate files
+### Intermediate files
 
 `makedoc build --workdir DIR` keeps `prepared.md`, `resolved.json`, `layout.tex` and `latex/` (the xelatex log and aux files). With more than one profile each gets `DIR/<profile>/`. These names are stable within makedoc 2 and may be read by repository scripts, for example a page-length audit. Anything else in the directory (`structure.yaml`, `resolved_docx.json`, `raster/`) is internal and may change. Rebuild from the sources to change the output; do not edit the intermediates.
 
-## Pins, old snapshots and collaborators
+### Pins, old snapshots and collaborators
 
 - A repository pinned to a v1 commit keeps building from a checkout of that commit. `v1.0.0` is the last v1 state; older pinned commits that archived replays depend on are tagged `v1-pin-<sha>` so they stay reachable.
 - Tooling that replays an archived snapshot by mounting a makedoc checkout should stay on its v1 commit for those snapshots. Migrate only the live build.
 - Every machine that builds needs `uv`, Pandoc, xelatex, Poppler (`pdftoppm`) if any figure is a PDF, and network access to GitHub on the first run (uvx caches makedoc afterwards). Tell collaborators before the pin changes.
 
-## A v2 wrapper Makefile
+### A v2 wrapper Makefile
 
 For a repository with `settings/build.yaml` beside the Makefile and several profiles:
 
@@ -191,6 +203,6 @@ To test an unreleased makedoc from a local checkout, override the variable:
 make MAKEDOC="uv run --project ~/work/makedoc makedoc"
 ```
 
-## If something else breaks
+### If something else breaks
 
-Open an issue at <https://github.com/BWBrook/makedoc/issues> with the command, the output and the profile. If the problem is a v1 behaviour that this document does not list, that is a gap in this document and will be fixed here.
+Use the [issue tracker](https://github.com/BWBrook/makedoc/issues) for missing migration steps or a reproducible bug. Include a synthetic example and the command and version that produced it. Keep manuscript content and private logs out of public issues.

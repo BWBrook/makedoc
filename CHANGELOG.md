@@ -2,79 +2,60 @@
 
 ## Unreleased
 
-- Focus revision excerpts on the first visible difference. Point to the affected row of a named table and the changed occurrence of a repeated bound value.
+See [MIGRATING.md](MIGRATING.md) before moving an existing pin. [The quick start](README.md#quick-start) covers a first manuscript and a revision.
 
-- Show a runnable export command in each packet proof and after verification. Explain unexpected office lock files and Finder metadata without printing their names.
+### Starting and checking a paper
 
 - Start new projects with an authored and a blind profile, working reviewer and editor packets, and private output folders in a new `.gitignore`. Refuse to initialise through linked destinations.
-
-- Block packets missing the target of a cross-document reference. Link each referenced file from the private proof.
-
-- Place and number separate legends and explicitly numbered tables by first mention with `legends_at_call` and `tables.placement: at_call`. Warn about stale numeric links to numbered tables.
-
-- Add `figures.placement: legends_end`. Require complete production artwork and a declared packet for any legends-only profile, including previews.
-
-- Bind explicit `delivery` artwork to figure IDs and computed filenames. `figures_from` adds checked originals to packets. Compare manuscript graphics and proposed deliveries side by side.
-
-- Export a named packet from one intact proof with `makedoc pack NAME --from DIR --out NEW_DIR`. Check delivery names, roles, hashes and proof integrity before and after installation.
-
-- Declare named packets with exact profile, format, delivery name and audience. `verify --packet NAME --proof DIR` verifies all selected documents and labels the delivery files in the proof.
-
-- Extend `verify --anonymous` to imports, contact clues, links, embedded media metadata, package parts, review traces and header or footer text. Withhold private values from failure reports.
-
-- Add optional page thumbnails and private LibreOffice previews of DOCX files. Report renderer identity and preview pagination separately.
-
-- Compare an intact previous proof with `verify --proof DIR --against PREVIOUS`. Show changed values, artwork, labels, cited works, text, membership and layout separately.
-
-- Show per-use artwork, alt text and measured placement in an offline proof. Give uncertain passages a short excerpt or origin.
-
-- Add `verify --proof DIR`. Install a fresh private offline report, a versioned receipt, inspection details and read-only copies of the verified documents under the batch rollback guard.
-
-- Extend batch publication to a fresh directory with exclusive installation, pre- and post-copy checks and rollback of earlier files.
-
-- Check painted PDF image uses and match comparable raster pixels. Record placed size, effective resolution and page. Summarise verification evidence per format.
-
-- Compare distinct PDF passages, signed values and native table rows with the planned text. Report uncertain matches and page breaks separately from contradictions.
-
-- Check actual Word paragraphs, headings, notes, captions, native table cells, maths and title properties during verification. Stop before publication on a contradicted passage.
-
-- Verify local link destinations against the planned identifiers, Word bookmarks and TeX label map. Reject links swapped between otherwise valid targets.
-
+- Add `check --resolved` to report parsed link, citation and image problems together before rendering. Add `show --origins` and profile-aware `doctor` with font, conversion and optional preview checks.
+- Add `--json` to check, build, verify and pack. Report stable findings, source locations, per-profile results, measurements, unrun phases and installed paths. Preserve text output and exit status by default.
+- Add `max_abstract_words` and `required_sections` under `limits`. Count prose and lists in the identified section before layout and report measurements during resolved checks and verification.
+- Add a profile PDF page limit enforced before installing any outputs. Verify the paper dimensions of each page. DOCX-only builds report the limit as unmeasured.
+- Reject unreadable, encrypted or multipage local PDF images before writing either format. Name the affected profile and figure where known. Reserve `makedoc-inventory` for private filter observations.
+- Use isolated Pandoc defaults for both ordinary and verified builds. Record this policy and the Poppler converter version in build receipts. See [migration notes](MIGRATING.md).
+- Use the same plain title property for PDF and DOCX, preserving Unicode independently of PDF font substitutions. An ordinary second-level heading no longer becomes a subtitle.
+- Warn on visible review tokens with expansion off and on raw body content absent from a requested format. Resolved and strict builds reject these differences. A deliberately enabled review build records the affected lines.
 - Fingerprint selected CSL records, style and local parents in resolved checks and verification. Honour `nocite` selections and flag shared DOI values for inspection.
 
-- Warn on visible review tokens with expansion off and on raw body content absent from a requested format. Resolved and strict builds reject these differences. A deliberately enabled review build records the affected lines.
-
-- Keep Word heading rows with their table, permit unusually tall rows to continue and flag them for inspection. TeX vertical overflow now identifies large cells worth checking.
-
-- Carry `fig-alt` through to Word, including unnumbered and repeated graphics. Check embedded bytes, descriptions and placed resolution per use. Add `limits.require_figure_alt` and Pillow for image measurements.
-
-- Use the same plain title property for PDF and DOCX, preserving Unicode independently of PDF font substitutions. An ordinary second-level heading no longer becomes a subtitle.
-
-- Add a separate four-profile synthetic study to exercise a shared article, blind copy, supplement and two-page brief.
-- Add `max_abstract_words` and `required_sections` under `limits`. Count prose and lists in the identified section before layout and report measurements during resolved checks and verification.
-
-- Support linked equations with an independent counter, right-aligned PDF tags and editable Word maths. Reject ambiguous displays and manual tags inside numbered wrappers.
-
-- Support explicitly numbered native tables with linked references and a shared caption in both formats. Reject nested, ambiguous or incomplete numbered wrappers.
-
-- Resolve `imports` across related profiles, including reciprocal references. Keep external labels as plain text and record the dependency hashes. Reserve the `makedoc-imports` metadata key.
+### Automatic references and layout
 
 - Generate local figure references from empty `.xref` and `.number` links. Preserve manual references and the citation namespace. Reject missing, ambiguous or unnumbered automatic targets.
+- Resolve `imports` across related profiles, including reciprocal references. Keep external labels as plain text and record the dependency hashes. Reserve the `makedoc-imports` metadata key.
+- Support explicitly numbered native tables with linked references and a shared caption in both formats. Reject nested, ambiguous or incomplete numbered wrappers.
+- Support linked equations with an independent counter, right-aligned PDF tags and editable Word maths. Reject ambiguous displays and manual tags inside numbered wrappers.
+- Carry `fig-alt` through to Word, including unnumbered and repeated graphics. Check embedded bytes, descriptions and placed resolution per use. Add `limits.require_figure_alt` and Pillow for image measurements.
+- Keep Word heading rows with their table, permit unusually tall rows to continue and flag them for inspection. TeX vertical overflow now identifies large cells worth checking.
 
-- Add `check --resolved` to report parsed link, citation and image problems together before rendering. Add `show --origins` and profile-aware `doctor` with font, conversion and optional preview checks.
+### Verification and private proofs
 
 - In verification, capture a private source inventory before arranging the document. Check occurrences of paragraphs, figures, visible captions, links, citations, equations, headings, notes, code blocks and tables before rendering.
+- Verify local link destinations against the planned identifiers, Word bookmarks and TeX label map. Reject links swapped between otherwise valid targets.
+- Check actual Word paragraphs, headings, notes, captions, native table cells, maths and title properties during verification. Stop before publication on a contradicted passage.
+- Compare distinct PDF passages, signed values and native table rows with the planned text. Report uncertain matches and page breaks separately from contradictions.
+- Check painted PDF image uses and match comparable raster pixels. Record placed size, effective resolution and page. Summarise verification evidence per format.
+- Add `verify --proof DIR`. Install a fresh private offline report, a versioned receipt, inspection details and read-only copies of the verified documents under the batch rollback guard.
+- Show per-use artwork, alt text and measured placement in an offline proof. Give uncertain passages a short excerpt or origin.
+- Compare an intact previous proof with `verify --proof DIR --against PREVIOUS`. Show changed values, artwork, labels, cited works, text, membership and layout separately.
+- Focus revision excerpts on the first visible difference. Point to the affected row of a named table and the changed occurrence of a repeated bound value.
+- Add optional page thumbnails and private LibreOffice previews of DOCX files. Report renderer identity and preview pagination separately.
 
-- Add `--json` to check, build and verify. Report stable findings, source locations, per-profile results, measurements, unrun phases and installed paths. Preserve text output and exit status by default.
+### Packets and artwork
 
-- Begin v3 development. Use isolated Pandoc defaults for both ordinary and verified builds. Record this policy and the Poppler converter version in build receipts. See [migration notes](MIGRATING.md).
+- Declare named packets with exact profile, format, delivery name and audience. `verify --packet NAME --proof DIR` verifies all selected documents and labels the delivery files in the proof.
+- Extend `verify --anonymous` to imports, contact clues, links, embedded media metadata, package parts, review traces and header or footer text. Withhold private values from failure reports.
+- Block packets missing the target of a cross-document reference. Link each referenced file from the private proof.
+- Export a named packet from one intact proof with `makedoc pack NAME --from DIR --out NEW_DIR`. Check delivery names, roles, hashes and proof integrity before and after installation.
+- Show a runnable export command in each packet proof and after verification. Explain unexpected office lock files and Finder metadata without printing their names.
+- Extend batch publication to a fresh directory with exclusive installation, pre- and post-copy checks and rollback of earlier files.
+- Bind explicit `delivery` artwork to figure IDs and computed filenames. `figures_from` adds checked originals to packets. Compare manuscript graphics and proposed deliveries side by side.
+- Add `figures.placement: legends_end`. Require complete production artwork and a declared packet for any legends-only profile, including previews.
+- Place and number separate legends and explicitly numbered tables by first mention with `legends_at_call` and `tables.placement: at_call`. Warn about stale numeric links to numbered tables.
 
-- Reject unreadable, encrypted or multipage local PDF images before writing either format. Name the affected profile and figure where known. Reserve `makedoc-inventory` for private filter observations.
+### Tests and documentation
 
-- Add a profile PDF page limit enforced before installing any outputs. Verify the paper dimensions of each page. DOCX-only builds report the limit as unmeasured.
-
+- Update installation, upgrade and handover instructions for the v3 command.
+- Add a separate four-profile synthetic study to exercise a shared article, blind copy, supplement and two-page brief.
 - Download the CI Pandoc installer into the runner's temporary directory so a clean checkout reports clean manuscript provenance.
-
 - Simplify contributor instructions while retaining the build, compatibility and fixture checks.
 
 ### Build and source integrity
