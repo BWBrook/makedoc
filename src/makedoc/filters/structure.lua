@@ -688,6 +688,36 @@ local function meta_blocks(value)
   return pandoc.Blocks({ pandoc.Para(value) })
 end
 
+-- Use one plain property in both files. Only explicit title metadata creates a
+-- visible title block. A heading following the title usually opens a section.
+local function file_title(meta, blocks)
+  local function plain(value)
+    if not value then return "" end
+    if type(value) == "string" then return value end
+    local text = pandoc.Div(meta_blocks(value)):walk({
+      Image = function() return {} end,
+      Note = function() return {} end,
+      Math = function(m)
+        local rendered = pandoc.write(pandoc.Pandoc({pandoc.Plain({m})}), "plain")
+        return pandoc.Str(rendered:gsub("%s+$", ""))
+      end,
+    })
+    return (stringify(text):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+  end
+  if meta["title-meta"] then return plain(meta["title-meta"]) end
+  local title, subtitle = plain(meta.title), plain(meta.subtitle)
+  local first, second = blocks[1], blocks[2]
+  if title == "" and first and first.t == "Header" and first.level == 1 then
+    title = plain(first.content)
+    if subtitle == "" and second and second.t == "Header" and second.level == 2
+        and second.classes:includes("subtitle") then
+      subtitle = plain(second.content)
+    end
+  end
+  if title ~= "" and subtitle ~= "" then title = title .. " — " .. subtitle end
+  return title
+end
+
 function Pandoc(doc)
   for _, key in ipairs({"makedoc-inventory", "makedoc-imports"}) do
     if doc.meta[key] ~= nil then
@@ -708,6 +738,8 @@ function Pandoc(doc)
   local inventory = { schema = 1, figures = pandoc.List(), placement = config.placement }
   if setting(map, "inspect", false) then inventory.sources = pandoc.List() end
   local blocks, common_dir = resolve_images(doc.blocks, tonumber(setting(map, "source_count")), inventory.sources)
+  inventory.title = file_title(doc.meta, blocks)
+  if inventory.title ~= "" then doc.meta["title-meta"] = pandoc.MetaInlines(words(inventory.title)) end
   -- An independent snapshot before any layout edits. Python reduces this to observations
   -- and discards the tree before either writer sees the document.
   local before = inventory.sources and pandoc.MetaBlocks(blocks:clone())

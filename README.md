@@ -205,6 +205,10 @@ Put one captioned native table inside a top-level fenced div opening with `::: {
 
 For an equation use a top-level `::: {#eq-loss .numbered}` div containing exactly one display such as `$$ L = x - y $$`. Close with `:::`. Write `[](#eq-loss){.xref}` for “Eq. 1” or `[](#eq-loss){.number}` for “1”. Leave out manual `\tag` and `\label`. The PDF uses a right-aligned equation tag and Word retains editable maths. Inspect unusually wide equations.
 
+### Titles in file properties
+
+The title property in both formats uses `title-meta` when provided. Otherwise it uses the authored `title` or the first block if it is a level-one heading. Supply `subtitle` in metadata, or mark an immediately following level-two heading with `{.subtitle}`. An ordinary `## Abstract` starts a section. Inferred properties add no title to the page.
+
 ## Development
 
 ```bash

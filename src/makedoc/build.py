@@ -311,7 +311,6 @@ def _build_docx(profile: Profile, rasters: dict[Path, Path], work: Path) -> tupl
             warn(f"pdftoppm (Poppler) is not installed, so {source.name} stays a PDF image, which Word "
                  "cannot display. Install Poppler or supply a PNG.")
     warnings = _run_pandoc(_common_args(profile, resolved) + ["-o", str(staged)], "DOCX")
-    normalize_docx(staged, profile)
     return staged, warnings
 
 
@@ -560,6 +559,7 @@ def _render(job: _Job, formats: tuple[str, ...], batch: _BuildInputs) -> dict[Pa
                 _record_tex_inputs(job, batch)
             else:
                 staged, messages = _build_docx(job.profile, job.rasters, job.work)
+                normalize_docx(staged, job.profile, title=job.inventory.title)
             outputs[Path(getattr(job.profile, f"{fmt}_out"))] = staged
             job.warnings.extend(f"{fmt}: {message}" for message in messages)
         job.warnings.extend(warnings)

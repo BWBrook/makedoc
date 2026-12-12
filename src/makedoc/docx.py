@@ -45,7 +45,7 @@ EMU_PER_TWIP = 635
 INTERNAL_CUSTOM_PROPERTIES = {
     "bibliography", "csl", "citation-abbreviations", "resource-path",
     "reference-doc", "template", "include-in-header", "include-before-body",
-    "include-after-body", "css",
+    "include-after-body", "css", "title-meta",
 }
 HEADING_STYLE_IDS = {f"Heading{index}" for index in range(1, 10)}
 CAPTION_OFFSETS = {"MakedocCaptionTop": 1, "MakedocCaptionBottom": -1}
@@ -571,23 +571,26 @@ def document_title(document_xml: bytes) -> str:
             break
     if not paragraphs or paragraphs[0][0] not in {"Title", "Heading1"}:
         return ""
-    style, title = paragraphs[0]
-    subtitle_style = "Subtitle" if style == "Title" else "Heading2"
-    if len(paragraphs) > 1 and paragraphs[1][0] == subtitle_style:
+    _, title = paragraphs[0]
+    if len(paragraphs) > 1 and paragraphs[1][0] == "Subtitle":
         title += " — " + paragraphs[1][1]
     return title
 
 
-def normalize_core_properties(payloads: dict[str, bytes], author_names: list[str]) -> None:
-    """Fill absent/blank title and creator, retaining authored core properties."""
+def normalize_core_properties(payloads: dict[str, bytes], author_names: list[str],
+                              *, title: str | None = None) -> None:
+    """Use the shared property when building, otherwise fill missing fields."""
     key = "docProps/core.xml"
     original = payloads.get(key, b"")
     root = ET.fromstring(original) if original else ET.Element(f"{{{CP_NS}}}coreProperties")
-    title = document_title(payloads["word/document.xml"]) if "word/document.xml" in payloads else ""
+    resolved = title is not None
+    if not resolved and "word/document.xml" in payloads:
+        title = document_title(payloads["word/document.xml"])
     changed = False
     for name, value in (("title", title), ("creator", "; ".join(author_names))):
         node = root.find(f"{{{DC_NS}}}{name}")
-        if value and (node is None or not (node.text or "").strip()):
+        if value and (node is None or not (node.text or "").strip() or
+                      (resolved and name == "title" and node.text != value)):
             if node is None:
                 node = ET.SubElement(root, f"{{{DC_NS}}}{name}")
             node.text = value
@@ -629,6 +632,7 @@ def rewrite_docx(
     margin_unit: str = "cm",
     margins: dict[str, float] | None = None,
     author_metadata: str = "",
+    title: str | None = None,
 ) -> None:
     if not path.exists():
         raise FileNotFoundError(f"DOCX file not found: {path}")
@@ -653,7 +657,7 @@ def rewrite_docx(
         payloads[document_key] = normalize_line_numbering(payloads[document_key], line_numbering_mode)
         normalize_page_numbers(payloads, page_numbers)
     strip_build_custom_properties(payloads)
-    normalize_core_properties(payloads, author_names)
+    normalize_core_properties(payloads, author_names, title=title)
     with tempfile.NamedTemporaryFile(delete=False, suffix=".docx", dir=path.parent) as temp_file:
         temp_path = Path(temp_file.name)
     try:
@@ -667,7 +671,7 @@ def rewrite_docx(
             temp_path.unlink()
 
 
-def normalize_docx(path: Path, profile: Profile) -> None:
+def normalize_docx(path: Path, profile: Profile, *, title: str | None = None) -> None:
     margins = profile.margins
     rewrite_docx(
         path,
@@ -679,4 +683,5 @@ def normalize_docx(path: Path, profile: Profile) -> None:
         margin_unit=margins.unit,
         margins={side: getattr(margins, side) for side in ("top", "right", "bottom", "left")},
         author_metadata=profile.author_metadata,
+        title=title,
     )

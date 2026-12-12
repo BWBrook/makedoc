@@ -59,7 +59,7 @@ class NormalizeDocxStylesTests(unittest.TestCase):
                 normalize_core_properties(payloads, ['First Author', 'Second Author'])
                 root = ET.fromstring(payloads['docProps/core.xml'])
                 self.assertEqual(root.find(f'{{{DC_NS}}}title').text,
-                                 'Supplementary information — Actual paper title')
+                                 'Supplementary information')
                 self.assertEqual(root.find(f'{{{DC_NS}}}creator').text, 'First Author; Second Author')
                 for node in ET.fromstring(core):
                     if node.tag not in {f'{{{DC_NS}}}title', f'{{{DC_NS}}}creator'}:

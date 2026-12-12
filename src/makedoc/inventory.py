@@ -133,6 +133,7 @@ class Inventory:
     planned: list[dict] = field(default_factory=list)
     labels: dict[str, dict] = field(default_factory=dict)
     imports: list[dict] = field(default_factory=list)
+    title: str = ""
 
     @classmethod
     def take(cls, document: dict) -> Inventory:
@@ -142,7 +143,8 @@ class Inventory:
         data = json.loads(record["c"]["index"]["c"])
         if data.get("schema") != 1:
             raise ValueError("Unexpected document inventory version.")
-        result = cls(data["figures"], labels=data.get("labels") or {}, imports=data["imports"])
+        result = cls(data["figures"], labels=data.get("labels") or {}, imports=data["imports"],
+                     title=data.get("title", ""))
         if "sources" in data:
             result.items = _observations(record["c"]["before"]["c"], data["sources"])
             figures = {(f["path"], f["id"]) for f in result.figures}
